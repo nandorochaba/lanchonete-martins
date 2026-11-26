@@ -350,26 +350,9 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
   );
   const [demoAuditLogs, setDemoAuditLogs] = useState<AuditLogEntry[]>(() => createDemoAuditLogs());
 
-  const [notifications, setNotifications] = useState<AdminNotification[]>(() => [
-    {
-      id: 'notif-1',
-      title: 'Atendimento humano solicitado',
-      description: 'Ana Paula Costa pediu auxílio no Pedido #1039 via WhatsApp.',
-      severity: 'warning',
-      module: 'whatsapp',
-      read: false,
-      createdAt: new Date(Date.now() - 2 * 60_000).toISOString(),
-    },
-    {
-      id: 'notif-2',
-      title: 'Estoque zerado: Creme de Açaí 10L',
-      description: 'Reposição urgente necessária (mínimo: 5 L).',
-      severity: 'error',
-      module: 'inventory',
-      read: false,
-      createdAt: new Date(Date.now() - 15 * 60_000).toISOString(),
-    },
-  ]);
+  const [realtimeNotifications, setRealtimeNotifications] = useState<AdminNotification[]>([]);
+  const [readNotificationIds, setReadNotificationIds] = useState<Set<string>>(() => new Set());
+  const [dismissedNotificationIds, setDismissedNotificationIds] = useState<Set<string>>(() => new Set());
 
   const showLiveBanner = useCallback((text: string, isError = false) => {
     setLiveActionBanner({ text, isError });
@@ -510,7 +493,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       (evt) => {
         if (evt.table === 'orders' && evt.eventType === 'INSERT') {
           if (soundAlertsEnabled) playSoftOrderBeep();
-          setNotifications((prev) => [
+          setRealtimeNotifications((prev) => [
             {
               id: `rt-${Date.now()}`,
               title: evt.orderNumber ? `Novo Pedido #${evt.orderNumber}` : 'Novo pedido recebido',
@@ -834,7 +817,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
     };
 
     setDemoOrders((prev) => [incoming, ...prev]);
-    setNotifications((prev) => [
+    setRealtimeNotifications((prev) => [
       {
         id: `notif-${Date.now()}`,
         title: `Novo Pedido #${nextNumber}`,
@@ -1437,14 +1420,6 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
     [mode, runLiveBackend]
   );
 
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  }, []);
-
-  const dismissNotification = useCallback((id: string) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
-  }, []);
-
   // Separação estrita por modo (ZERO mistura entre real e demo!)
   const orders = mode === 'demo' ? demoOrders : liveOrders;
   const salesSeries90d = mode === 'demo' ? demoSales90d : liveSales90d;
@@ -1460,6 +1435,89 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
   const storeSettings = mode === 'demo' ? demoStore : liveStoreSettings;
   const assistantSettings = mode === 'demo' ? demoAssistant : liveAssistantSettings;
   const auditLogs = mode === 'demo' ? demoAuditLogs : liveAuditLogs;
+
+  const notifications = useMemo<AdminNotification[]>(() => {
+    const derived: AdminNotification[] = [];
+
+    // 1. Pedidos reais aguardando confirmação
+    for (const order of orders) {
+      if (order.status === 'pending_confirmation') {
+        derived.push({
+          id: `live-order-${order.id}`,
+          title: `Pedido #${order.orderNumber} aguardando confirmação`,
+          description: `${order.customerName} — Total R$ ${order.total.toFixed(2).replace('.', ',')}`,
+          severity: 'info',
+          module: 'orders',
+          read: false,
+          createdAt: order.createdAt,
+        });
+      }
+    }
+
+    // 2. Conversas no WhatsApp que estão em atendimento humano
+    for (const conv of conversations) {
+      if (conv.status === 'human_active') {
+        derived.push({
+          id: `live-wa-${conv.id}`,
+          title: 'Atendimento humano no WhatsApp',
+          description: `${conv.customerName || conv.customerPhone} está aguardando resposta humana.`,
+          severity: 'warning',
+          module: 'whatsapp',
+          read: false,
+          createdAt: conv.lastMessageAt,
+        });
+      }
+    }
+
+    // 3. Itens reais de estoque zerado ou abaixo do mínimo
+    for (const item of inventoryItems) {
+      if (item.active && item.currentQuantity <= item.minimumQuantity) {
+        const isZero = item.currentQuantity <= 0;
+        derived.push({
+          id: `live-inv-${item.id}`,
+          title: isZero ? `Estoque zerado: ${item.name}` : `Estoque baixo: ${item.name}`,
+          description: `Atual: ${item.currentQuantity} ${item.unit} (mínimo: ${item.minimumQuantity} ${item.unit}).`,
+          severity: isZero ? 'error' : 'warning',
+          module: 'inventory',
+          read: false,
+          createdAt: item.updatedAt,
+        });
+      }
+    }
+
+    const combined = [...realtimeNotifications, ...derived];
+    const seen = new Set<string>();
+    return combined
+      .filter((n) => {
+        if (dismissedNotificationIds.has(n.id) || seen.has(n.id)) return false;
+        seen.add(n.id);
+        return true;
+      })
+      .map((n) => ({
+        ...n,
+        read: n.read || readNotificationIds.has(n.id),
+      }))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 20);
+  }, [orders, conversations, inventoryItems, realtimeNotifications, readNotificationIds, dismissedNotificationIds]);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setReadNotificationIds((prev) => {
+      const next = new Set(prev);
+      for (const n of notifications) next.add(n.id);
+      return next;
+    });
+    setRealtimeNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, [notifications]);
+
+  const dismissNotification = useCallback((id: string) => {
+    setDismissedNotificationIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    setRealtimeNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
 
   const customers = useMemo(() => deriveCustomersFromOrders(orders), [orders]);
   const pendingOrdersCount = useMemo(
