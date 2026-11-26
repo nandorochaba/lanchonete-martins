@@ -1,0 +1,1618 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { roundMoney } from '../../utils/currency';
+import {
+  createDemoAssistantSettings,
+  createDemoAuditLogs,
+  createDemoCategories,
+  createDemoConversations,
+  createDemoFinance,
+  createDemoInventory,
+  createDemoOrders,
+  createDemoProducts,
+  createDemoSalesSeries90Days,
+  createDemoStoreSettings,
+  createDemoTeam,
+} from '../mocks/demoData';
+import {
+  canTransitionOrderStatus,
+  checkLiveApiHealth,
+  checkLiveAssistantHealth,
+  fetchLiveCatalogForAdmin,
+  ORDER_STATUS_LABELS,
+} from '../services/adminApiContracts';
+import { adminBackendClient, fetchAdminBootstrap } from '../services/adminBackendClient';
+import {
+  REALTIME_PUBLICATION_READY,
+  subscribeToOrderEvents,
+} from '../services/realtimeService';
+import { isSupabaseConfigured } from '../services/supabaseClient';
+import type {
+  AdminCategory,
+  AdminCustomer,
+  AdminNotification,
+  AdminOrder,
+  AdminProduct,
+  AdminStoreSettings,
+  AdminUser,
+  AssistantHealthStatus,
+  AssistantSettings,
+  AuditCategory,
+  AuditLogEntry,
+  ConversationStatus,
+  DailyClosing,
+  DataSourceMode,
+  FinancialTransaction,
+  InventoryItem,
+  InventoryMovement,
+  ManualOrderDraft,
+  OrderStatus,
+  ProductRecipe,
+  SalesSeriesPoint,
+  StockMovementType,
+  SystemConnectionState,
+  WhatsAppConversation,
+} from '../types';
+import { useAdminAuth } from './AdminAuthContext';
+
+const EMPTY_STORE_SHELL: AdminStoreSettings = {
+  name: 'Lanchonete Martins',
+  slogan: 'Sabor e qualidade em um só lugar!',
+  phone: '',
+  whatsappPhone: '',
+  address: '',
+  city: 'Lagoa Formosa',
+  state: 'MG',
+  instagramUrl: '',
+  deliveryFee: 0,
+  minimumOrder: 0,
+  isOpen: false,
+  manualIsOpen: false,
+  withinBusinessHours: false,
+  temporaryPauseReason: '',
+  acceptsDelivery: true,
+  acceptsPickup: true,
+  paymentMethods: ['pix', 'cash'],
+  pixKeyConfigured: false,
+  pixKeyType: 'Celular',
+  pixKeyMasked: '—',
+  deliveryEtaMin: 30,
+  deliveryEtaMax: 50,
+  pickupEtaMin: 20,
+  deliveryNeighborhoods: [],
+  deliveryInstructions: '',
+  catalogBannerMessage: '',
+  timezone: 'America/Sao_Paulo',
+  logoUrl: '/images/brand/logo-martins.png',
+  businessHours: [],
+  exceptions: [],
+};
+
+function playSoftOrderBeep(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.26);
+  } catch {
+    // Autoplay bloqueado antes de interação
+  }
+}
+
+interface AdminStoreContextValue {
+  mode: DataSourceMode;
+  setMode: (mode: DataSourceMode) => void;
+  isLiveAuthenticated: boolean;
+  isLoadingData: boolean;
+  loadError: string | null;
+  liveActionBanner: { text: string; isError?: boolean } | null;
+  clearLiveActionBanner: () => void;
+  lastSyncedAt: string | null;
+  connection: SystemConnectionState;
+  assistantHealth: AssistantHealthStatus | null;
+  soundAlertsEnabled: boolean;
+  setSoundAlertsEnabled: (enabled: boolean) => void;
+  refreshAll: () => Promise<void>;
+
+  orders: AdminOrder[];
+  salesSeries90d: SalesSeriesPoint[];
+  categories: AdminCategory[];
+  products: AdminProduct[];
+  conversations: WhatsAppConversation[];
+  inventoryItems: InventoryItem[];
+  inventoryMovements: InventoryMovement[];
+  productRecipes: ProductRecipe[];
+  financialTransactions: FinancialTransaction[];
+  dailyClosings: DailyClosing[];
+  customers: AdminCustomer[];
+  teamMembers: AdminUser[];
+  storeSettings: AdminStoreSettings;
+  assistantSettings: AssistantSettings;
+  auditLogs: AuditLogEntry[];
+  notifications: AdminNotification[];
+
+  pendingOrdersCount: number;
+  unreadWhatsAppCount: number;
+  lowStockCount: number;
+  unreadNotificationsCount: number;
+
+  toggleStoreOpen: (nextOpen: boolean, reason?: string) => { ok: boolean; message: string };
+  updateOrderStatus: (orderId: string, nextStatus: OrderStatus, note?: string) => { ok: boolean; message: string };
+  createManualOrder: (draft: ManualOrderDraft) => { ok: boolean; order?: AdminOrder; message: string };
+  simulateIncomingOrder: () => void;
+
+  setConversationStatus: (conversationId: string, status: ConversationStatus) => { ok: boolean; message: string };
+  sendWhatsAppReply: (conversationId: string, body: string) => { ok: boolean; message: string };
+  markConversationRead: (conversationId: string) => void;
+
+  saveCategory: (cat: Omit<AdminCategory, 'id'> & { id?: string }) => { ok: boolean; message: string };
+  deleteCategory: (categoryId: string) => { ok: boolean; message: string };
+  reorderCategory: (categoryId: string, direction: 'up' | 'down') => void;
+  saveProduct: (prod: Omit<AdminProduct, 'id'> & { id?: string }) => { ok: boolean; message: string };
+  toggleProductAvailability: (productId: string) => { ok: boolean; message: string };
+  deleteProduct: (productId: string) => { ok: boolean; message: string };
+
+  saveInventoryItem: (item: Omit<InventoryItem, 'id' | 'updatedAt'> & { id?: string }) => { ok: boolean; message: string };
+  recordStockMovement: (
+    itemId: string,
+    type: StockMovementType,
+    quantity: number,
+    reason: string
+  ) => { ok: boolean; message: string };
+  saveProductRecipe: (recipe: ProductRecipe) => { ok: boolean; message: string };
+
+  addFinancialTransaction: (
+    entry: Omit<FinancialTransaction, 'id' | 'createdBy'>
+  ) => { ok: boolean; message: string };
+  recordDailyClosing: (
+    closing: Omit<DailyClosing, 'id' | 'closedBy' | 'closedAt'>
+  ) => { ok: boolean; message: string };
+
+  saveTeamMember: (
+    member: Omit<AdminUser, 'id' | 'avatarInitials' | 'authMode' | 'lastLoginAt' | 'createdAt'> & {
+      id?: string;
+      password?: string;
+    }
+  ) => Promise<{ ok: boolean; message: string }>;
+  toggleTeamMemberActive: (memberId: string) => { ok: boolean; message: string };
+  resetTeamMemberPassword: (
+    memberId: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; message: string }>;
+  updateStoreSettings: (patch: Partial<AdminStoreSettings>) => { ok: boolean; message: string };
+  updateCatalogPhone: (rawPhone: string) => Promise<{ ok: boolean; message: string }>;
+  updateStorePix: (pixKeyType: string, pixKey: string) => Promise<{ ok: boolean; message: string }>;
+  updateAssistantSettings: (patch: Partial<AssistantSettings>) => { ok: boolean; message: string };
+  markAllNotificationsRead: () => void;
+  dismissNotification: (id: string) => void;
+  appendAuditLog: (entry: {
+    category: AuditCategory;
+    action: string;
+    targetEntity: string;
+    targetId: string;
+    beforeValue?: string | null;
+    afterValue?: string | null;
+  }) => void;
+}
+
+const AdminStoreContext = createContext<AdminStoreContextValue | undefined>(undefined);
+
+function deriveCustomersFromOrders(orders: AdminOrder[]): AdminCustomer[] {
+  const byPhone = new Map<string, AdminOrder[]>();
+  for (const order of orders) {
+    const key = order.customerPhone.replace(/\D/g, '') || order.customerName.toLowerCase();
+    const list = byPhone.get(key) ?? [];
+    list.push(order);
+    byPhone.set(key, list);
+  }
+
+  const now = Date.now();
+  const customers: AdminCustomer[] = [];
+
+  for (const [key, custOrders] of byPhone.entries()) {
+    const sorted = [...custOrders].sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+    const validOrders = sorted.filter((o) => o.status !== 'cancelled');
+    const totalSpent = roundMoney(validOrders.reduce((acc, o) => acc + o.total, 0));
+    const latest = sorted[sorted.length - 1];
+    const earliest = sorted[0];
+    const daysSinceLast = (now - new Date(latest.createdAt).getTime()) / 86_400_000;
+
+    const itemCounts = new Map<string, number>();
+    for (const o of validOrders) {
+      for (const item of o.items) {
+        itemCounts.set(item.productName, (itemCounts.get(item.productName) ?? 0) + item.quantity);
+      }
+    }
+    const favoriteItems = Array.from(itemCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([name]) => name);
+
+    const tags: AdminCustomer['tags'] = [];
+    if (validOrders.length >= 2) tags.push('recorrente');
+    else tags.push('novo');
+    if (totalSpent >= 120) tags.push('vip');
+    if (daysSinceLast >= 14) tags.push('inativo');
+
+    const latestWithAddress = [...sorted].reverse().find((o) => o.deliveryAddress);
+
+    customers.push({
+      id: `cust-${key}`,
+      name: latest.customerName,
+      phone: latest.customerPhone,
+      address: latestWithAddress?.deliveryAddress ?? null,
+      neighborhood: latestWithAddress?.neighborhood ?? null,
+      firstOrderAt: earliest.createdAt,
+      lastOrderAt: latest.createdAt,
+      ordersCount: validOrders.length,
+      totalSpent,
+      averageTicket: validOrders.length > 0 ? roundMoney(totalSpent / validOrders.length) : 0,
+      favoriteItems,
+      tags,
+    });
+  }
+
+  return customers.sort((a, b) => b.totalSpent - a.totalSpent);
+}
+
+export function AdminStoreProvider({ children }: { children: ReactNode }) {
+  const { user } = useAdminAuth();
+  const isLiveAuthenticated = user?.authMode === 'supabase';
+
+  const [mode, setModeState] = useState<DataSourceMode>('live');
+
+  useEffect(() => {
+    if (isLiveAuthenticated) {
+      setModeState('live');
+    }
+  }, [isLiveAuthenticated]);
+
+  const [isLoadingData, setIsLoadingData] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [liveActionBanner, setLiveActionBanner] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [soundAlertsEnabled, setSoundAlertsEnabled] = useState(true);
+
+  const [connection, setConnection] = useState<SystemConnectionState>({
+    apiOnline: true,
+    assistantOnline: true,
+    supabaseConfigured: isSupabaseConfigured(),
+    realtimeConnected: false,
+    realtimePublished: REALTIME_PUBLICATION_READY,
+    lastCheckedAt: null,
+    latencyMs: null,
+    error: null,
+  });
+  const [assistantHealth, setAssistantHealth] = useState<AssistantHealthStatus | null>(null);
+
+  // Estado LIVE (100% real do Supabase via martins-admin + martins-api — NUNCA misturado com mocks!)
+  const [liveOrders, setLiveOrders] = useState<AdminOrder[]>([]);
+  const [liveSales90d, setLiveSales90d] = useState<SalesSeriesPoint[]>([]);
+  const [liveCategories, setLiveCategories] = useState<AdminCategory[]>([]);
+  const [liveProducts, setLiveProducts] = useState<AdminProduct[]>([]);
+  const [liveConversations, setLiveConversations] = useState<WhatsAppConversation[]>([]);
+  const [liveInvItems, setLiveInvItems] = useState<InventoryItem[]>([]);
+  const [liveInvMovements, setLiveInvMovements] = useState<InventoryMovement[]>([]);
+  const [liveRecipes, setLiveRecipes] = useState<ProductRecipe[]>([]);
+  const [liveFinTx, setLiveFinTx] = useState<FinancialTransaction[]>([]);
+  const [liveClosings, setLiveClosings] = useState<DailyClosing[]>([]);
+  const [liveTeam, setLiveTeam] = useState<AdminUser[]>([]);
+  const [liveStoreSettings, setLiveStoreSettings] = useState<AdminStoreSettings>(EMPTY_STORE_SHELL);
+  const [liveAssistantSettings, setLiveAssistantSettings] = useState<AssistantSettings>(() =>
+    createDemoAssistantSettings()
+  );
+  const [liveAuditLogs, setLiveAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  // Estado DEMO (sandbox isolado em memória — NUNCA gravado no Supabase!)
+  const [demoOrders, setDemoOrders] = useState<AdminOrder[]>(() => createDemoOrders());
+  const [demoSales90d] = useState<SalesSeriesPoint[]>(() => createDemoSalesSeries90Days());
+  const [demoCategories, setDemoCategories] = useState<AdminCategory[]>(() => createDemoCategories());
+  const [demoProducts, setDemoProducts] = useState<AdminProduct[]>(() => createDemoProducts());
+  const [demoConversations, setDemoConversations] = useState<WhatsAppConversation[]>(() =>
+    createDemoConversations()
+  );
+  const initialInv = useMemo(() => createDemoInventory(), []);
+  const [demoInvItems, setDemoInvItems] = useState<InventoryItem[]>(initialInv.items);
+  const [demoInvMovements, setDemoInvMovements] = useState<InventoryMovement[]>(initialInv.movements);
+  const [demoRecipes, setDemoRecipes] = useState<ProductRecipe[]>(initialInv.recipes);
+
+  const initialFin = useMemo(() => createDemoFinance(), []);
+  const [demoFinTx, setDemoFinTx] = useState<FinancialTransaction[]>(initialFin.transactions);
+  const [demoClosings, setDemoClosings] = useState<DailyClosing[]>(initialFin.closings);
+  const [demoTeam, setDemoTeam] = useState<AdminUser[]>(() => createDemoTeam());
+  const [demoStore, setDemoStore] = useState<AdminStoreSettings>(() => createDemoStoreSettings());
+  const [demoAssistant, setDemoAssistant] = useState<AssistantSettings>(() =>
+    createDemoAssistantSettings()
+  );
+  const [demoAuditLogs, setDemoAuditLogs] = useState<AuditLogEntry[]>(() => createDemoAuditLogs());
+
+  const [notifications, setNotifications] = useState<AdminNotification[]>(() => [
+    {
+      id: 'notif-1',
+      title: 'Atendimento humano solicitado',
+      description: 'Ana Paula Costa pediu auxílio no Pedido #1039 via WhatsApp.',
+      severity: 'warning',
+      module: 'whatsapp',
+      read: false,
+      createdAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+    },
+    {
+      id: 'notif-2',
+      title: 'Estoque zerado: Creme de Açaí 10L',
+      description: 'Reposição urgente necessária (mínimo: 5 L).',
+      severity: 'error',
+      module: 'inventory',
+      read: false,
+      createdAt: new Date(Date.now() - 15 * 60_000).toISOString(),
+    },
+  ]);
+
+  const showLiveBanner = useCallback((text: string, isError = false) => {
+    setLiveActionBanner({ text, isError });
+    window.setTimeout(() => setLiveActionBanner(null), 5000);
+  }, []);
+
+  const appendAuditLog = useCallback(
+    (entry: {
+      category: AuditCategory;
+      action: string;
+      targetEntity: string;
+      targetId: string;
+      beforeValue?: string | null;
+      afterValue?: string | null;
+    }) => {
+      if (mode !== 'demo') return;
+      const log: AuditLogEntry = {
+        id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        actorName: user?.name ?? 'Administrador',
+        actorRole: user?.role ?? 'owner',
+        category: entry.category,
+        action: entry.action,
+        targetEntity: entry.targetEntity,
+        targetId: entry.targetId,
+        beforeValue: entry.beforeValue ?? null,
+        afterValue: entry.afterValue ?? null,
+        createdAt: new Date().toISOString(),
+      };
+      setDemoAuditLogs((prev) => [log, ...prev]);
+    },
+    [mode, user]
+  );
+
+  const refreshAll = useCallback(async () => {
+    setIsLoadingData(true);
+    setLoadError(null);
+    try {
+      const [apiHealth, assistantStatus] = await Promise.allSettled([
+        checkLiveApiHealth(),
+        checkLiveAssistantHealth(),
+      ]);
+
+      const apiOk = apiHealth.status === 'fulfilled' && apiHealth.value.online;
+      const latency = apiHealth.status === 'fulfilled' ? apiHealth.value.latencyMs : null;
+      const assistantOk = assistantStatus.status === 'fulfilled' && assistantStatus.value.online;
+
+      if (assistantStatus.status === 'fulfilled') {
+        setAssistantHealth(assistantStatus.value);
+      }
+
+      if (isLiveAuthenticated) {
+        try {
+          const boot = await fetchAdminBootstrap();
+          setLiveOrders(boot.orders);
+          setLiveSales90d(boot.sales_series_90d);
+          setLiveCategories(boot.categories);
+          setLiveProducts(boot.products);
+          setLiveConversations(boot.conversations);
+          setLiveStoreSettings(boot.store_settings);
+          const defaultAssistant = createDemoAssistantSettings();
+          setLiveAssistantSettings({
+            ...defaultAssistant,
+            ...boot.assistant_settings,
+            rules: {
+              ...defaultAssistant.rules,
+              ...(boot.assistant_settings?.rules ?? {}),
+            },
+          });
+          setLiveInvItems(boot.inventory_items);
+          setLiveInvMovements(boot.inventory_movements);
+          setLiveRecipes(boot.product_recipes);
+          setLiveFinTx(boot.financial_transactions);
+          setLiveClosings(boot.daily_closings);
+          setLiveTeam(boot.team_members);
+          setLiveAuditLogs(boot.audit_logs);
+        } catch (err) {
+          if (mode === 'live') {
+            setLoadError(
+              err instanceof Error
+                ? err.message
+                : 'Não foi possível carregar os dados da lanchonete agora.'
+            );
+          }
+        }
+      } else {
+        try {
+          const catalog = await fetchLiveCatalogForAdmin();
+          setLiveCategories(catalog.categories);
+          setLiveProducts(catalog.products);
+          setLiveStoreSettings(catalog.store);
+        } catch (err) {
+          if (mode === 'live') {
+            setLoadError(
+              err instanceof Error ? err.message : 'Não foi possível carregar o cardápio agora.'
+            );
+          }
+        }
+      }
+
+      setConnection((prev) => ({
+        ...prev,
+        apiOnline: apiOk,
+        assistantOnline: assistantOk,
+        supabaseConfigured: isSupabaseConfigured(),
+        lastCheckedAt: new Date().toISOString(),
+        latencyMs: latency,
+        error: apiOk
+          ? null
+          : apiHealth.status === 'fulfilled'
+            ? apiHealth.value.error
+            : 'Serviço temporariamente indisponível',
+      }));
+      setLastSyncedAt(new Date().toISOString());
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, [isLiveAuthenticated, mode]);
+
+  useEffect(() => {
+    void refreshAll();
+    const interval = window.setInterval(() => {
+      void checkLiveApiHealth().then((health) => {
+        setConnection((prev) => ({
+          ...prev,
+          apiOnline: health.online,
+          latencyMs: health.latencyMs,
+          lastCheckedAt: new Date().toISOString(),
+          error: health.error,
+        }));
+      });
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [refreshAll]);
+
+  useEffect(() => {
+    const sub = subscribeToOrderEvents(
+      isLiveAuthenticated && mode === 'live',
+      (evt) => {
+        if (evt.table === 'orders' && evt.eventType === 'INSERT') {
+          if (soundAlertsEnabled) playSoftOrderBeep();
+          setNotifications((prev) => [
+            {
+              id: `rt-${Date.now()}`,
+              title: evt.orderNumber ? `Novo Pedido #${evt.orderNumber}` : 'Novo pedido recebido',
+              description: 'Atualizado automaticamente em tempo real.',
+              severity: 'info',
+              module: 'orders',
+              read: false,
+              createdAt: new Date().toISOString(),
+            },
+            ...prev,
+          ]);
+        }
+        void refreshAll();
+      },
+      (connected) => {
+        setConnection((prev) => ({ ...prev, realtimeConnected: connected }));
+      }
+    );
+    return () => sub.unsubscribe();
+  }, [isLiveAuthenticated, mode, refreshAll, soundAlertsEnabled]);
+
+  const setMode = useCallback((next: DataSourceMode) => {
+    setModeState(next);
+  }, []);
+
+  const runLiveBackend = useCallback(
+    (actionLabel: string, task: () => Promise<unknown>): { ok: boolean; message: string } => {
+      if (!isLiveAuthenticated) {
+        return {
+          ok: false,
+          message: `Para salvar "${actionLabel}", entre com sua conta da lanchonete na tela de login.`,
+        };
+      }
+      void task()
+        .then(async () => {
+          showLiveBanner(`✓ ${actionLabel} salvo com sucesso!`);
+          await refreshAll();
+        })
+        .catch((err) => {
+          showLiveBanner(
+            err instanceof Error ? err.message : `Não foi possível concluir "${actionLabel}".`,
+            true
+          );
+        });
+      return { ok: true, message: `Salvando "${actionLabel}"...` };
+    },
+    [isLiveAuthenticated, refreshAll, showLiveBanner]
+  );
+
+  // ---------------- Ações operacionais ----------------
+  const toggleStoreOpen = useCallback(
+    (nextOpen: boolean, reason?: string) => {
+      if (mode === 'live') {
+        return runLiveBackend(nextOpen ? 'Abrir Loja' : 'Fechar Loja', () =>
+          adminBackendClient.toggleStoreOpen(nextOpen)
+        );
+      }
+
+      const prevState = demoStore.isOpen;
+      setDemoStore((prev) => ({
+        ...prev,
+        isOpen: nextOpen,
+        manualIsOpen: nextOpen,
+        temporaryPauseReason: nextOpen ? '' : (reason?.trim() ?? ''),
+      }));
+      appendAuditLog({
+        category: 'store_status',
+        action: nextOpen ? 'Loja aberta manualmente' : 'Loja fechada manualmente',
+        targetEntity: 'Status da Loja',
+        targetId: '1',
+        beforeValue: prevState ? 'Aberta' : 'Fechada',
+        afterValue: `${nextOpen ? 'Aberta' : 'Fechada'}${reason ? ` (${reason})` : ''}`,
+      });
+      return {
+        ok: true,
+        message: nextOpen
+          ? 'Loja marcada como aberta!'
+          : 'Loja marcada como fechada! Novos pedidos pausados.',
+      };
+    },
+    [mode, runLiveBackend, demoStore.isOpen, appendAuditLog]
+  );
+
+  const updateOrderStatus = useCallback(
+    (orderId: string, nextStatus: OrderStatus, note?: string) => {
+      const sourceOrders = mode === 'live' ? liveOrders : demoOrders;
+      const target = sourceOrders.find((o) => o.id === orderId);
+      if (!target) return { ok: false, message: 'Pedido não encontrado.' };
+
+      if (!canTransitionOrderStatus(target.status, nextStatus, target.deliveryType)) {
+        return {
+          ok: false,
+          message: `Transição inválida: não é permitido mudar de "${ORDER_STATUS_LABELS[target.status]}" para "${ORDER_STATUS_LABELS[nextStatus]}".`,
+        };
+      }
+
+      if (mode === 'live') {
+        return runLiveBackend(`Pedido #${target.orderNumber} → ${ORDER_STATUS_LABELS[nextStatus]}`, () =>
+          adminBackendClient.updateOrderStatus(orderId, nextStatus, note)
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const actor = user?.name ?? 'Operador';
+      setDemoOrders((prev) =>
+        prev.map((order) => {
+          if (order.id !== orderId) return order;
+          return {
+            ...order,
+            status: nextStatus,
+            paymentStatus:
+              nextStatus === 'delivered'
+                ? 'paid'
+                : nextStatus === 'cancelled' && order.paymentStatus === 'paid'
+                  ? 'refunded'
+                  : order.paymentStatus,
+            kitchenNotificationStatus:
+              nextStatus === 'confirmed' ? 'sent' : order.kitchenNotificationStatus,
+            updatedAt: nowIso,
+            history: [
+              ...order.history,
+              {
+                id: `h-${Date.now()}`,
+                orderId: order.id,
+                oldStatus: order.status,
+                newStatus: nextStatus,
+                note: note?.trim() || `Status alterado para ${ORDER_STATUS_LABELS[nextStatus]}`,
+                changedBy: actor,
+                createdAt: nowIso,
+              },
+            ],
+          };
+        })
+      );
+
+      appendAuditLog({
+        category: nextStatus === 'cancelled' ? 'cancellation' : 'order',
+        action: `Alteração de status para ${ORDER_STATUS_LABELS[nextStatus]}`,
+        targetEntity: 'orders',
+        targetId: `#${target.orderNumber}`,
+        beforeValue: target.status,
+        afterValue: nextStatus,
+      });
+
+      return {
+        ok: true,
+        message: `Pedido #${target.orderNumber} atualizado para ${ORDER_STATUS_LABELS[nextStatus]}.`,
+      };
+    },
+    [mode, liveOrders, demoOrders, runLiveBackend, user, appendAuditLog]
+  );
+
+  const createManualOrder = useCallback(
+    (draft: ManualOrderDraft) => {
+      if (!draft.customerName.trim() || !draft.customerPhone.trim()) {
+        return { ok: false, message: 'Informe nome e telefone do cliente.' };
+      }
+      if (draft.items.length === 0) {
+        return { ok: false, message: 'Adicione pelo menos um item ao pedido.' };
+      }
+      if (draft.deliveryType === 'delivery' && !draft.deliveryAddress.trim()) {
+        return { ok: false, message: 'Endereço é obrigatório para pedidos de entrega.' };
+      }
+
+      if (mode === 'live') {
+        return runLiveBackend('Registrar Pedido Manual', () =>
+          adminBackendClient.createManualOrder(draft)
+        );
+      }
+
+      const subtotal = roundMoney(
+        draft.items.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0)
+      );
+      const deliveryFee = draft.deliveryType === 'delivery' ? demoStore.deliveryFee : 0;
+      const total = roundMoney(subtotal + deliveryFee);
+      const changeForNum =
+        draft.paymentMethod === 'cash' && draft.changeFor.trim()
+          ? Number(draft.changeFor.replace(',', '.'))
+          : null;
+
+      if (changeForNum !== null && (Number.isNaN(changeForNum) || changeForNum < total)) {
+        return {
+          ok: false,
+          message: 'O valor do troco deve ser maior ou igual ao total do pedido.',
+        };
+      }
+
+      const nextNumber = demoOrders.reduce((max, o) => Math.max(max, o.orderNumber), 1042) + 1;
+      const nowIso = new Date().toISOString();
+      const orderId = `ord-${nextNumber}`;
+
+      const newOrder: AdminOrder = {
+        id: orderId,
+        orderNumber: nextNumber,
+        idempotencyKey: `manual-${Date.now()}`,
+        customerName: draft.customerName.trim(),
+        customerPhone: draft.customerPhone.replace(/\D/g, ''),
+        deliveryType: draft.deliveryType,
+        deliveryAddress: draft.deliveryType === 'delivery' ? draft.deliveryAddress.trim() : null,
+        addressComplement: draft.addressComplement.trim() || null,
+        neighborhood: draft.neighborhood.trim() || null,
+        referencePoint: draft.referencePoint.trim() || null,
+        paymentMethod: draft.paymentMethod,
+        paymentStatus: 'pending',
+        changeFor: changeForNum,
+        customerNotes: draft.customerNotes.trim() || null,
+        subtotal,
+        deliveryFee,
+        discount: 0,
+        total,
+        status: 'confirmed',
+        channel: 'manual',
+        kitchenNotificationStatus: 'sent',
+        items: draft.items.map((item, idx) => ({
+          id: `oi-${nextNumber}-${idx + 1}`,
+          productId: item.productId,
+          variantId: item.variantId,
+          productName: item.productName,
+          variantName: item.variantName,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: roundMoney(item.unitPrice * item.quantity),
+          itemNotes: item.notes.trim() || null,
+          addons: [],
+        })),
+        history: [
+          {
+            id: `h-${nextNumber}-1`,
+            orderId,
+            oldStatus: null,
+            newStatus: 'confirmed',
+            note: 'Pedido manual criado pelo painel administrativo',
+            changedBy: user?.name ?? 'Operador',
+            createdAt: nowIso,
+          },
+        ],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      setDemoOrders((prev) => [newOrder, ...prev]);
+      if (soundAlertsEnabled) playSoftOrderBeep();
+      appendAuditLog({
+        category: 'order',
+        action: 'Pedido manual registrado',
+        targetEntity: 'orders',
+        targetId: `#${nextNumber}`,
+        afterValue: `Total R$ ${total.toFixed(2)} (${draft.paymentMethod})`,
+      });
+      return { ok: true, order: newOrder, message: `Pedido #${nextNumber} registrado com sucesso.` };
+    },
+    [mode, runLiveBackend, demoOrders, demoStore.deliveryFee, user, soundAlertsEnabled, appendAuditLog]
+  );
+
+  const simulateIncomingOrder = useCallback(() => {
+    if (mode !== 'demo') return;
+    const nextNumber = demoOrders.reduce((max, o) => Math.max(max, o.orderNumber), 1042) + 1;
+    const nowIso = new Date().toISOString();
+    const orderId = `ord-${nextNumber}`;
+    const incoming: AdminOrder = {
+      id: orderId,
+      orderNumber: nextNumber,
+      idempotencyKey: `sim-${Date.now()}`,
+      customerName: 'Gabriel Martins',
+      customerPhone: '5534998449012',
+      deliveryType: 'delivery',
+      deliveryAddress: 'Rua Paraná, 310',
+      addressComplement: null,
+      neighborhood: 'Centro',
+      referencePoint: 'Perto da farmácia',
+      paymentMethod: 'pix',
+      paymentStatus: 'pending',
+      changeFor: null,
+      customerNotes: 'Sem tomate no lanche',
+      subtotal: 53,
+      deliveryFee: 4,
+      discount: 0,
+      total: 57,
+      status: 'pending_confirmation',
+      channel: 'catalog',
+      kitchenNotificationStatus: null,
+      items: [
+        {
+          id: `oi-${nextNumber}-1`,
+          productId: 'prod-bacon-supreme',
+          variantId: null,
+          productName: 'Bacon Supreme',
+          variantName: null,
+          quantity: 1,
+          unitPrice: 28,
+          lineTotal: 28,
+          itemNotes: 'Sem tomate',
+          addons: [],
+        },
+        {
+          id: `oi-${nextNumber}-2`,
+          productId: 'prod-martins-classico',
+          variantId: null,
+          productName: 'Martins Clássico',
+          variantName: null,
+          quantity: 1,
+          unitPrice: 25,
+          lineTotal: 25,
+          itemNotes: null,
+          addons: [],
+        },
+      ],
+      history: [
+        {
+          id: `h-${nextNumber}-1`,
+          orderId,
+          oldStatus: null,
+          newStatus: 'pending_confirmation',
+          note: 'Novo pedido recebido pelo Cardápio Online',
+          changedBy: 'Cardápio Online',
+          createdAt: nowIso,
+        },
+      ],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    setDemoOrders((prev) => [incoming, ...prev]);
+    setNotifications((prev) => [
+      {
+        id: `notif-${Date.now()}`,
+        title: `Novo Pedido #${nextNumber}`,
+        description: `Gabriel Martins — R$ 57,00 (Pix • Entrega)`,
+        severity: 'info',
+        module: 'orders',
+        read: false,
+        createdAt: nowIso,
+      },
+      ...prev,
+    ]);
+    if (soundAlertsEnabled) playSoftOrderBeep();
+  }, [mode, demoOrders, soundAlertsEnabled]);
+
+  // ---------------- WhatsApp ----------------
+  const setConversationStatus = useCallback(
+    (conversationId: string, status: ConversationStatus) => {
+      const friendlyStatus =
+        status === 'human_active'
+          ? 'Atendimento humano'
+          : status === 'bot_active'
+            ? 'Atendimento automático'
+            : 'Encerrada';
+
+      if (mode === 'live') {
+        return runLiveBackend(`Alterar conversa para ${friendlyStatus}`, () =>
+          adminBackendClient.controlWhatsApp(conversationId, status)
+        );
+      }
+
+      const conv = demoConversations.find((c) => c.id === conversationId);
+      if (!conv) return { ok: false, message: 'Conversa não encontrada.' };
+      const nowIso = new Date().toISOString();
+      const actor = user?.name ?? 'Atendente';
+      const systemText =
+        status === 'human_active'
+          ? `Conversa assumida por ${actor}. Assistente automático pausado.`
+          : status === 'bot_active'
+            ? `Atendimento automático reativado por ${actor}.`
+            : `Conversa encerrada por ${actor}.`;
+
+      setDemoConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== conversationId) return c;
+          return {
+            ...c,
+            status,
+            humanTakenAt: status === 'human_active' ? nowIso : c.humanTakenAt,
+            humanTakenBy: status === 'human_active' ? actor : c.humanTakenBy,
+            botResumedAt: status === 'bot_active' ? nowIso : c.botResumedAt,
+            unreadCount: 0,
+            messages: [
+              ...c.messages,
+              {
+                id: `sys-${Date.now()}`,
+                conversationId: c.id,
+                orderId: null,
+                direction: 'outbound',
+                actor: 'system',
+                messageType: 'system_event',
+                body: systemText,
+                providerMessageId: null,
+                deliveryStatus: 'sent',
+                createdAt: nowIso,
+              },
+            ],
+          };
+        })
+      );
+
+      appendAuditLog({
+        category: 'assistant',
+        action: `Conversa alterada para ${friendlyStatus}`,
+        targetEntity: 'WhatsApp',
+        targetId: conv.customerPhone,
+        beforeValue: conv.status === 'bot_active' ? 'Automático' : conv.status === 'human_active' ? 'Atendente' : 'Encerrada',
+        afterValue: friendlyStatus,
+      });
+
+      return { ok: true, message: systemText };
+    },
+    [mode, runLiveBackend, demoConversations, user, appendAuditLog]
+  );
+
+  const sendWhatsAppReply = useCallback(
+    (conversationId: string, body: string) => {
+      const trimmed = body.trim();
+      if (!trimmed) return { ok: false, message: 'Digite uma mensagem antes de enviar.' };
+
+      if (mode === 'live') {
+        return runLiveBackend('Enviar mensagem no WhatsApp', () =>
+          adminBackendClient.sendWhatsAppMessage(conversationId, trimmed)
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const actor = user?.name ?? 'Atendente';
+      setDemoConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== conversationId) return c;
+          const autoPaused = c.status === 'bot_active';
+          const newMessages = [
+            ...c.messages,
+            {
+              id: `hum-${Date.now()}`,
+              conversationId: c.id,
+              orderId: c.activeOrderId,
+              direction: 'outbound' as const,
+              actor: 'human' as const,
+              messageType: 'text',
+              body: trimmed,
+              providerMessageId: `3EB0SENT${Date.now().toString().slice(-6)}`,
+              deliveryStatus: 'sent' as const,
+              createdAt: nowIso,
+            },
+          ];
+          if (autoPaused) {
+            newMessages.push({
+              id: `sys-pause-${Date.now()}`,
+              conversationId: c.id,
+              orderId: null,
+              direction: 'outbound',
+              actor: 'system',
+              messageType: 'system_event',
+              body: `Assistente automático pausado porque ${actor} respondeu diretamente.`,
+              providerMessageId: null,
+              deliveryStatus: 'sent',
+              createdAt: nowIso,
+            });
+          }
+          return {
+            ...c,
+            status: autoPaused ? 'human_active' : c.status,
+            humanTakenAt: autoPaused ? nowIso : c.humanTakenAt,
+            humanTakenBy: autoPaused ? actor : c.humanTakenBy,
+            lastMessagePreview: trimmed,
+            lastMessageAt: nowIso,
+            unreadCount: 0,
+            messages: newMessages,
+          };
+        })
+      );
+      return { ok: true, message: 'Mensagem enviada!' };
+    },
+    [mode, runLiveBackend, user]
+  );
+
+  const markConversationRead = useCallback((conversationId: string) => {
+    setDemoConversations((prev) =>
+      prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
+    );
+    setLiveConversations((prev) =>
+      prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
+    );
+  }, []);
+
+  // ---------------- Cardápio ----------------
+  const saveCategory = useCallback(
+    (cat: Omit<AdminCategory, 'id'> & { id?: string }) => {
+      if (!cat.name.trim()) return { ok: false, message: 'Nome da categoria é obrigatório.' };
+      if (mode === 'live') {
+        return runLiveBackend(`Salvar categoria "${cat.name}"`, () =>
+          adminBackendClient.saveCategory(cat)
+        );
+      }
+      if (cat.id) {
+        setDemoCategories((prev) =>
+          prev.map((c) => (c.id === cat.id ? { ...c, ...cat, id: cat.id } : c))
+        );
+        return { ok: true, message: `Categoria "${cat.name}" atualizada.` };
+      }
+      setDemoCategories((prev) => [...prev, { ...cat, id: `cat-${Date.now()}` }]);
+      return { ok: true, message: `Categoria "${cat.name}" criada.` };
+    },
+    [mode, runLiveBackend]
+  );
+
+  const deleteCategory = useCallback(
+    (categoryId: string) => {
+      const prods = mode === 'live' ? liveProducts : demoProducts;
+      if (prods.some((p) => p.categoryId === categoryId)) {
+        return {
+          ok: false,
+          message: 'Não é possível excluir uma categoria que ainda possui produtos vinculados.',
+        };
+      }
+      if (mode === 'live') {
+        return runLiveBackend('Excluir categoria', () => adminBackendClient.deleteCategory(categoryId));
+      }
+      setDemoCategories((prev) => prev.filter((c) => c.id !== categoryId));
+      return { ok: true, message: 'Categoria excluída.' };
+    },
+    [mode, liveProducts, demoProducts, runLiveBackend]
+  );
+
+  const reorderCategory = useCallback(
+    (categoryId: string, direction: 'up' | 'down') => {
+      if (mode !== 'demo') return;
+      setDemoCategories((prev) => {
+        const sorted = [...prev].sort((a, b) => a.displayOrder - b.displayOrder);
+        const idx = sorted.findIndex((c) => c.id === categoryId);
+        const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (idx < 0 || targetIdx < 0 || targetIdx >= sorted.length) return prev;
+        const copy = [...sorted];
+        const tmp = copy[idx];
+        copy[idx] = copy[targetIdx];
+        copy[targetIdx] = tmp;
+        return copy.map((item, i) => ({ ...item, displayOrder: i + 1 }));
+      });
+    },
+    [mode]
+  );
+
+  const saveProduct = useCallback(
+    (prod: Omit<AdminProduct, 'id'> & { id?: string }) => {
+      if (!prod.name.trim()) return { ok: false, message: 'Nome do produto é obrigatório.' };
+      if (mode === 'live') {
+        return runLiveBackend(`Salvar produto "${prod.name}"`, () =>
+          adminBackendClient.saveProduct(prod)
+        );
+      }
+
+      if (prod.id) {
+        const existing = demoProducts.find((p) => p.id === prod.id);
+        setDemoProducts((prev) =>
+          prev.map((p) => (p.id === prod.id ? { ...p, ...prod, id: prod.id } : p))
+        );
+        if (existing && existing.basePrice !== prod.basePrice) {
+          appendAuditLog({
+            category: 'price',
+            action: `Alteração de preço — ${prod.name}`,
+            targetEntity: 'products',
+            targetId: prod.slug,
+            beforeValue: existing.basePrice !== null ? `R$ ${existing.basePrice.toFixed(2)}` : 'Variações',
+            afterValue: prod.basePrice !== null ? `R$ ${prod.basePrice.toFixed(2)}` : 'Variações',
+          });
+        }
+        return { ok: true, message: `Produto "${prod.name}" atualizado.` };
+      }
+
+      setDemoProducts((prev) => [...prev, { ...prod, id: `prod-${Date.now()}` }]);
+      return { ok: true, message: `Produto "${prod.name}" adicionado ao cardápio.` };
+    },
+    [mode, runLiveBackend, demoProducts, appendAuditLog]
+  );
+
+  const toggleProductAvailability = useCallback(
+    (productId: string) => {
+      if (mode === 'live') {
+        return runLiveBackend('Alternar disponibilidade do produto', () =>
+          adminBackendClient.toggleProductAvailability(productId)
+        );
+      }
+      const prod = demoProducts.find((p) => p.id === productId);
+      if (!prod) return { ok: false, message: 'Produto não encontrado.' };
+      const nextAvail = !prod.isAvailable;
+      setDemoProducts((prev) =>
+        prev.map((p) => (p.id === productId ? { ...p, isAvailable: nextAvail } : p))
+      );
+      return {
+        ok: true,
+        message: `${prod.name} marcado como ${nextAvail ? 'disponível' : 'indisponível'}.`,
+      };
+    },
+    [mode, runLiveBackend, demoProducts]
+  );
+
+  const deleteProduct = useCallback(
+    (productId: string) => {
+      if (mode === 'live') {
+        return runLiveBackend('Desativar produto', () => adminBackendClient.deleteProduct(productId));
+      }
+      setDemoProducts((prev) => prev.filter((p) => p.id !== productId));
+      return { ok: true, message: 'Produto removido do cardápio.' };
+    },
+    [mode, runLiveBackend]
+  );
+
+  // ---------------- Estoque ----------------
+  const saveInventoryItem = useCallback(
+    (item: Omit<InventoryItem, 'id' | 'updatedAt'> & { id?: string }) => {
+      if (!item.name.trim()) return { ok: false, message: 'Nome do insumo é obrigatório.' };
+      if (mode === 'live') {
+        return runLiveBackend(`Salvar insumo "${item.name}"`, () =>
+          adminBackendClient.saveInventoryItem(item)
+        );
+      }
+      const nowIso = new Date().toISOString();
+      if (item.id) {
+        setDemoInvItems((prev) =>
+          prev.map((i) => (i.id === item.id ? { ...item, id: item.id, updatedAt: nowIso } : i))
+        );
+        return { ok: true, message: `Insumo "${item.name}" atualizado.` };
+      }
+      setDemoInvItems((prev) => [{ ...item, id: `inv-${Date.now()}`, updatedAt: nowIso }, ...prev]);
+      return { ok: true, message: `Insumo "${item.name}" cadastrado.` };
+    },
+    [mode, runLiveBackend]
+  );
+
+  const recordStockMovement = useCallback(
+    (itemId: string, type: StockMovementType, quantity: number, reason: string) => {
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        return { ok: false, message: 'Informe uma quantidade válida maior que zero.' };
+      }
+      if (mode === 'live') {
+        return runLiveBackend('Movimentar estoque', () =>
+          adminBackendClient.recordStockMovement(itemId, type, quantity, reason)
+        );
+      }
+      const item = demoInvItems.find((i) => i.id === itemId);
+      if (!item) return { ok: false, message: 'Insumo não encontrado.' };
+      const delta =
+        type === 'entry'
+          ? quantity
+          : type === 'exit' || type === 'loss' || type === 'waste'
+            ? -quantity
+            : quantity - item.currentQuantity;
+      const nextQty = Math.max(0, roundMoney(item.currentQuantity + delta));
+      const nowIso = new Date().toISOString();
+
+      setDemoInvItems((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, currentQuantity: nextQty, updatedAt: nowIso } : i))
+      );
+      setDemoInvMovements((prev) => [
+        {
+          id: `mov-${Date.now()}`,
+          itemId,
+          itemName: item.name,
+          type,
+          quantityDelta: roundMoney(delta),
+          unit: item.unit,
+          reason: reason.trim() || `Movimentação (${type})`,
+          performedBy: user?.name ?? 'Operador',
+          createdAt: nowIso,
+        },
+        ...prev,
+      ]);
+      return { ok: true, message: `Estoque de "${item.name}" atualizado para ${nextQty} ${item.unit}.` };
+    },
+    [mode, runLiveBackend, demoInvItems, user]
+  );
+
+  const saveProductRecipe = useCallback(
+    (recipe: ProductRecipe) => {
+      if (mode === 'live') {
+        return {
+          ok: false,
+          message: 'Edição de ficha técnica em produção disponível após validar política de baixa.',
+        };
+      }
+      setDemoRecipes((prev) => {
+        const exists = prev.some((r) => r.productId === recipe.productId);
+        return exists ? prev.map((r) => (r.productId === recipe.productId ? recipe : r)) : [...prev, recipe];
+      });
+      return { ok: true, message: `Ficha técnica de "${recipe.productName}" salva.` };
+    },
+    [mode]
+  );
+
+  // ---------------- Financeiro ----------------
+  const addFinancialTransaction = useCallback(
+    (entry: Omit<FinancialTransaction, 'id' | 'createdBy'>) => {
+      if (!entry.description.trim() || entry.amount <= 0) {
+        return { ok: false, message: 'Informe descrição e valor maior que zero.' };
+      }
+      if (mode === 'live') {
+        return runLiveBackend('Registrar lançamento financeiro', () =>
+          adminBackendClient.addFinancialTransaction(entry)
+        );
+      }
+      const created: FinancialTransaction = {
+        ...entry,
+        id: `fin-${Date.now()}`,
+        amount: roundMoney(entry.amount),
+        createdBy: user?.name ?? 'Administrador',
+      };
+      setDemoFinTx((prev) => [created, ...prev]);
+      return { ok: true, message: 'Lançamento financeiro registrado.' };
+    },
+    [mode, runLiveBackend, user]
+  );
+
+  const recordDailyClosing = useCallback(
+    (closing: Omit<DailyClosing, 'id' | 'closedBy' | 'closedAt'>) => {
+      if (mode === 'live') {
+        return runLiveBackend(`Fechamento diário (${closing.date})`, () =>
+          adminBackendClient.recordDailyClosing(closing)
+        );
+      }
+      setDemoClosings((prev) => [
+        {
+          ...closing,
+          id: `close-${Date.now()}`,
+          closedBy: user?.name ?? 'Administrador',
+          closedAt: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      return { ok: true, message: `Fechamento de ${closing.date} salvo com sucesso.` };
+    },
+    [mode, runLiveBackend, user]
+  );
+
+  // ---------------- Equipe / Loja / IA ----------------
+  const saveTeamMember = useCallback(
+    async (
+      member: Omit<
+        AdminUser,
+        'id' | 'avatarInitials' | 'authMode' | 'lastLoginAt' | 'createdAt'
+      > & { id?: string; password?: string }
+    ): Promise<{ ok: boolean; message: string }> => {
+      if (!member.name.trim() || !member.email.trim()) {
+        return { ok: false, message: 'Informe o nome e o e-mail do funcionário.' };
+      }
+      if (!member.password || member.password.length < 8) {
+        return { ok: false, message: 'A senha inicial precisa ter pelo menos 8 caracteres.' };
+      }
+
+      if (!isLiveAuthenticated) {
+        return {
+          ok: false,
+          message: 'Entre com sua conta de Proprietário para cadastrar novos funcionários.',
+        };
+      }
+
+      try {
+        await adminBackendClient.saveTeamMember(member);
+        showLiveBanner(`✓ Acesso de "${member.name.trim()}" criado com sucesso!`);
+        await refreshAll();
+        return {
+          ok: true,
+          message: `Acesso de "${member.name.trim()}" criado! O funcionário já pode entrar com o e-mail e a senha cadastrados.`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível criar o acesso deste funcionário.',
+        };
+      }
+    },
+    [isLiveAuthenticated, refreshAll, showLiveBanner]
+  );
+
+  const toggleTeamMemberActive = useCallback(
+    (memberId: string) => {
+      if (mode === 'live') {
+        return runLiveBackend('Situação do membro', () =>
+          adminBackendClient.toggleTeamMemberActive(memberId)
+        );
+      }
+      const target = demoTeam.find((m) => m.id === memberId);
+      if (!target) return { ok: false, message: 'Membro não encontrado.' };
+      if (target.role === 'owner') {
+        return { ok: false, message: 'Não é permitido desativar o proprietário principal.' };
+      }
+      setDemoTeam((prev) =>
+        prev.map((m) => (m.id === memberId ? { ...m, active: !m.active } : m))
+      );
+      return { ok: true, message: `Status de ${target.name} atualizado.` };
+    },
+    [mode, runLiveBackend, demoTeam]
+  );
+
+  const resetTeamMemberPassword = useCallback(
+    async (memberId: string, newPassword: string): Promise<{ ok: boolean; message: string }> => {
+      if (newPassword.length < 8) {
+        return { ok: false, message: 'A nova senha precisa ter pelo menos 8 caracteres.' };
+      }
+      if (!isLiveAuthenticated) {
+        return { ok: false, message: 'Entre com sua conta de Proprietário para alterar senhas.' };
+      }
+      try {
+        await adminBackendClient.resetTeamMemberPassword(memberId, newPassword);
+        showLiveBanner('✓ Senha do funcionário atualizada com sucesso!');
+        return { ok: true, message: 'Nova senha salva com sucesso!' };
+      } catch (err) {
+        return {
+          ok: false,
+          message:
+            err instanceof Error ? err.message : 'Não foi possível atualizar a senha agora.',
+        };
+      }
+    },
+    [isLiveAuthenticated, showLiveBanner]
+  );
+
+  const updateStoreSettings = useCallback(
+    (patch: Partial<AdminStoreSettings>) => {
+      if (mode === 'live') {
+        return runLiveBackend('Configurações da loja', () =>
+          adminBackendClient.updateStoreSettings(patch)
+        );
+      }
+      setDemoStore((prev) => ({ ...prev, ...patch }));
+      return { ok: true, message: 'Configurações da loja salvas com sucesso!' };
+    },
+    [mode, runLiveBackend]
+  );
+
+  const updateCatalogPhone = useCallback(
+    async (rawPhone: string): Promise<{ ok: boolean; message: string }> => {
+      const digits = rawPhone.replace(/\D/g, '');
+      const local =
+        digits.startsWith('55') && (digits.length === 12 || digits.length === 13)
+          ? digits.slice(2)
+          : digits;
+      if (local.length !== 10 && local.length !== 11) {
+        return {
+          ok: false,
+          message: 'Informe um número de WhatsApp válido com DDD (10 ou 11 dígitos).',
+        };
+      }
+      const normalized = `55${local}`;
+      if (!isLiveAuthenticated) {
+        return {
+          ok: false,
+          message: 'Entre com sua conta da lanchonete para alterar o número do catálogo.',
+        };
+      }
+      try {
+        await adminBackendClient.updateStoreSettings({
+          whatsappPhone: normalized,
+          phone: normalized,
+        });
+        setLiveStoreSettings((prev) => ({
+          ...prev,
+          phone: normalized,
+          whatsappPhone: normalized,
+        }));
+        showLiveBanner('✓ Número do WhatsApp do catálogo atualizado com sucesso!');
+        await refreshAll();
+        return {
+          ok: true,
+          message:
+            'Número salvo! Todos os links do WhatsApp no cardápio (suporte, checkout e rodapé) já estão atualizados.',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível salvar o número agora. Tente novamente.',
+        };
+      }
+    },
+    [isLiveAuthenticated, refreshAll, showLiveBanner]
+  );
+
+  const updateStorePix = useCallback(
+    async (pixKeyType: string, pixKey: string): Promise<{ ok: boolean; message: string }> => {
+      if (!pixKey.trim()) {
+        return { ok: false, message: 'Informe a chave Pix do estabelecimento.' };
+      }
+      if (!isLiveAuthenticated) {
+        return { ok: false, message: 'Entre com sua conta da lanchonete para salvar a chave Pix.' };
+      }
+      try {
+        const res = await adminBackendClient.updateStorePix({ pixKeyType, pixKey: pixKey.trim() });
+        setLiveStoreSettings((prev) => ({
+          ...prev,
+          pixKeyConfigured: res.pixKeyConfigured,
+          pixKeyType: res.pixKeyType,
+          pixKeyMasked: res.pixKeyMasked,
+        }));
+        showLiveBanner('✓ Chave Pix do estabelecimento atualizada com sucesso!');
+        await refreshAll();
+        return {
+          ok: true,
+          message:
+            'Chave Pix salva com sucesso! Ela já será enviada automaticamente aos clientes quando confirmarem pedidos via Pix no WhatsApp.',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível salvar a chave Pix agora. Tente novamente.',
+        };
+      }
+    },
+    [isLiveAuthenticated, refreshAll, showLiveBanner]
+  );
+
+  const updateAssistantSettings = useCallback(
+    (patch: Partial<AssistantSettings>) => {
+      if (mode === 'live') {
+        return runLiveBackend('Configurações do assistente', () =>
+          adminBackendClient.updateAssistantSettings(patch)
+        );
+      }
+      setDemoAssistant((prev) => ({ ...prev, ...patch }));
+      return { ok: true, message: 'Configurações do assistente salvas com sucesso!' };
+    },
+    [mode, runLiveBackend]
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  // Separação estrita por modo (ZERO mistura entre real e demo!)
+  const orders = mode === 'demo' ? demoOrders : liveOrders;
+  const salesSeries90d = mode === 'demo' ? demoSales90d : liveSales90d;
+  const categories = mode === 'demo' ? demoCategories : liveCategories;
+  const products = mode === 'demo' ? demoProducts : liveProducts;
+  const conversations = mode === 'demo' ? demoConversations : liveConversations;
+  const inventoryItems = mode === 'demo' ? demoInvItems : liveInvItems;
+  const inventoryMovements = mode === 'demo' ? demoInvMovements : liveInvMovements;
+  const productRecipes = mode === 'demo' ? demoRecipes : liveRecipes;
+  const financialTransactions = mode === 'demo' ? demoFinTx : liveFinTx;
+  const dailyClosings = mode === 'demo' ? demoClosings : liveClosings;
+  const teamMembers = mode === 'demo' ? demoTeam : liveTeam.length > 0 ? liveTeam : user ? [user] : [];
+  const storeSettings = mode === 'demo' ? demoStore : liveStoreSettings;
+  const assistantSettings = mode === 'demo' ? demoAssistant : liveAssistantSettings;
+  const auditLogs = mode === 'demo' ? demoAuditLogs : liveAuditLogs;
+
+  const customers = useMemo(() => deriveCustomersFromOrders(orders), [orders]);
+  const pendingOrdersCount = useMemo(
+    () => orders.filter((o) => ['pending_confirmation', 'confirmed', 'preparing'].includes(o.status)).length,
+    [orders]
+  );
+  const unreadWhatsAppCount = useMemo(
+    () => conversations.reduce((acc, c) => acc + c.unreadCount, 0),
+    [conversations]
+  );
+  const lowStockCount = useMemo(
+    () => inventoryItems.filter((i) => i.active && i.currentQuantity <= i.minimumQuantity).length,
+    [inventoryItems]
+  );
+  const unreadNotificationsCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const value = useMemo<AdminStoreContextValue>(
+    () => ({
+      mode,
+      setMode,
+      isLiveAuthenticated,
+      isLoadingData,
+      loadError,
+      liveActionBanner,
+      clearLiveActionBanner: () => setLiveActionBanner(null),
+      lastSyncedAt,
+      connection,
+      assistantHealth,
+      soundAlertsEnabled,
+      setSoundAlertsEnabled,
+      refreshAll,
+      orders,
+      salesSeries90d,
+      categories,
+      products,
+      conversations,
+      inventoryItems,
+      inventoryMovements,
+      productRecipes,
+      financialTransactions,
+      dailyClosings,
+      customers,
+      teamMembers,
+      storeSettings,
+      assistantSettings,
+      auditLogs,
+      notifications: mode === 'demo' || isLiveAuthenticated ? notifications : [],
+      pendingOrdersCount,
+      unreadWhatsAppCount,
+      lowStockCount,
+      unreadNotificationsCount: mode === 'demo' || isLiveAuthenticated ? unreadNotificationsCount : 0,
+      toggleStoreOpen,
+      updateOrderStatus,
+      createManualOrder,
+      simulateIncomingOrder,
+      setConversationStatus,
+      sendWhatsAppReply,
+      markConversationRead,
+      saveCategory,
+      deleteCategory,
+      reorderCategory,
+      saveProduct,
+      toggleProductAvailability,
+      deleteProduct,
+      saveInventoryItem,
+      recordStockMovement,
+      saveProductRecipe,
+      addFinancialTransaction,
+      recordDailyClosing,
+      saveTeamMember,
+      toggleTeamMemberActive,
+      resetTeamMemberPassword,
+      updateStoreSettings,
+      updateCatalogPhone,
+      updateStorePix,
+      updateAssistantSettings,
+      markAllNotificationsRead,
+      dismissNotification,
+      appendAuditLog,
+    }),
+    [
+      mode,
+      setMode,
+      isLiveAuthenticated,
+      isLoadingData,
+      loadError,
+      liveActionBanner,
+      lastSyncedAt,
+      connection,
+      assistantHealth,
+      soundAlertsEnabled,
+      refreshAll,
+      orders,
+      salesSeries90d,
+      categories,
+      products,
+      conversations,
+      inventoryItems,
+      inventoryMovements,
+      productRecipes,
+      financialTransactions,
+      dailyClosings,
+      customers,
+      teamMembers,
+      storeSettings,
+      assistantSettings,
+      auditLogs,
+      notifications,
+      pendingOrdersCount,
+      unreadWhatsAppCount,
+      lowStockCount,
+      unreadNotificationsCount,
+      toggleStoreOpen,
+      updateOrderStatus,
+      createManualOrder,
+      simulateIncomingOrder,
+      setConversationStatus,
+      sendWhatsAppReply,
+      markConversationRead,
+      saveCategory,
+      deleteCategory,
+      reorderCategory,
+      saveProduct,
+      toggleProductAvailability,
+      deleteProduct,
+      saveInventoryItem,
+      recordStockMovement,
+      saveProductRecipe,
+      addFinancialTransaction,
+      recordDailyClosing,
+      saveTeamMember,
+      toggleTeamMemberActive,
+      resetTeamMemberPassword,
+      updateStoreSettings,
+      updateCatalogPhone,
+      updateStorePix,
+      updateAssistantSettings,
+      markAllNotificationsRead,
+      dismissNotification,
+      appendAuditLog,
+    ]
+  );
+
+  return <AdminStoreContext.Provider value={value}>{children}</AdminStoreContext.Provider>;
+}
+
+export function useAdminStore(): AdminStoreContextValue {
+  const ctx = useContext(AdminStoreContext);
+  if (!ctx) {
+    throw new Error('useAdminStore deve ser utilizado dentro de AdminStoreProvider.');
+  }
+  return ctx;
+}

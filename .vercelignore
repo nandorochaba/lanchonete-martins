@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.env.local
+.env.*.local
+scripts
+imagens do cardapio
+logo
+referencia do catálogo online
+Estrutura tecnológica
+*.log

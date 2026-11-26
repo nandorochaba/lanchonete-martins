@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+
+# Local environment files
+.env
+.env.local
+.env.*.local
+.vercel
+
+# Generated raw assets & internal docs (optimized images live in public/images/)
+raw-assets/
+imagens do cardapio/
+referencia do catálogo online/
+Estrutura tecnológica/
+logo/
+GUIA-CLOUDFLARE-TUNNEL-24-7.md
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
