@@ -1,18 +1,26 @@
-# 🍔 Lanchonete Martins — Plataforma Full-Stack de Pedidos, Gestão & Atendente IA
+<div align="center">
+
+# 🍔 Lanchonete Martins
+
+**Catálogo digital, gestão operacional e atendimento automatizado pelo WhatsApp.**
+
+Uma solução desenvolvida pela **Sanyr Tecnologia** para conectar a experiência de compra do cliente à rotina de quem administra a lanchonete.
 
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
-![Supabase](https://img.shields.io/badge/Supabase-Postgres_%2B_Edge_Functions-3ECF8E?style=flat-square&logo=supabase&logoColor=white)
-![WhatsApp AI](https://img.shields.io/badge/WhatsApp-Evolution_Go_%2B_IA_Multimodal-25D366?style=flat-square&logo=whatsapp&logoColor=white)
-![Vercel](https://img.shields.io/badge/Deploy-Vercel-000000?style=flat-square&logo=vercel&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?style=flat-square&logo=supabase&logoColor=white)
+![WhatsApp](https://img.shields.io/badge/WhatsApp-Atendimento-25D366?style=flat-square&logo=whatsapp&logoColor=white)
 
-Sistema web completo de **catálogo digital mobile-first**, **painel administrativo multi-módulo** e **atendente virtual com Inteligência Artificial no WhatsApp** (incluindo leitura automática de comprovantes Pix por visão computacional e envio automático de comandas para a cozinha).
+</div>
 
-> **Projeto de Portfólio Full-Stack:** desenvolvido de ponta a ponta com foco em arquitetura segura, experiência fluida em dispositivos móveis e operação real de food-service.
+> **Projeto de portfólio da Sanyr Tecnologia.** Aplicação full-stack com catálogo mobile-first, painel administrativo e integração de atendimento via WhatsApp.
 
 ---
+
+## Sobre o projeto
+
+A Lanchonete Martins reúne em uma única plataforma a jornada do cliente e as ferramentas de operação do estabelecimento. O cliente consulta o cardápio, personaliza itens, monta o pedido e acompanha seu histórico. A equipe administra pedidos, cozinha, produtos, estoque e atendimento em um painel próprio.
 
 ## Sumário
 
@@ -22,8 +30,10 @@ Sistema web completo de **catálogo digital mobile-first**, **painel administrat
 4. [Painel Administrativo (13 Módulos)](#painel-administrativo-13-módulos)
 5. [Animações Interativas e Fluidez (UI/UX)](#animações-interativas-e-fluidez-uiux)
 6. [Atendente Automático com IA no WhatsApp](#atendente-automático-com-ia-no-whatsapp)
-7. [Estrutura de Pastas](#estrutura-de-pastas)
-8. [Como Executar Localmente](#como-executar-localmente)
+7. [Galeria do Produto](#galeria-do-produto)
+8. [Fluxo de pagamento Pix](#fluxo-de-pagamento-pix)
+9. [Estrutura de Pastas](#estrutura-de-pastas)
+10. [Como Executar Localmente](#como-executar-localmente)
 
 ---
 
@@ -154,8 +164,11 @@ sequenceDiagram
     B->>K: Dispara comanda formatada automaticamente
     B-->>C: Confirma envio à cozinha + envia Chave Pix
     C->>E: Envia comprovante Pix (imagem ou PDF)
-    E->>B: Download da mídia + análise por Visão Computacional
-    B-->>C: Valor confere ✅ → Agradece o pedido (ou alerta divergência)
+    E->>B: Download da mídia + análise multimodal
+    B->>B: Extrai dados apresentados e compara o valor com o pedido
+    B-->>C: Informa que o comprovante foi recebido para conferência
+    B-->>K: Sinaliza a necessidade de validação humana do pagamento
+    Note over K: Proprietário confere o extrato/conta bancária e confirma o crédito
 ```
 
 ### Destaques do Atendente IA
@@ -164,9 +177,43 @@ sequenceDiagram
 - **Consciência em tempo real:** conhece o horário atual, se a loja está aberta para delivery ou apenas retirada no balcão, todos os produtos disponíveis, preços, adicionais e FAQs cadastrados no painel.
 - **Confirmação de pedido & Cozinha:** ao receber o `#número` do pedido e o `SIM` do cliente, valida os dados no banco, envia a comanda formatada para o WhatsApp da cozinha e entrega a Chave Pix ao cliente.
 - **Leitura automática de comprovante Pix (Imagem e PDF):** baixa o arquivo enviado pelo cliente, identifica via IA multimodal se é um comprovante de pagamento, extrai o valor pago e compara com o total oficial do pedido:
-  - **Valor compatível:** confirma o recebimento do comprovante e agradece (*"Obrigado por escolher a Lanchonete Martins! 🍔"*).
-  - **Valor divergente ou ilegível:** avisa educadamente com os valores encontrados e oferece transferência para atendimento humano.
+  - **Valor compatível:** informa que recebeu o comprovante e que o pagamento aguarda conferência. A leitura do documento não é confirmação de crédito bancário.
+  - **Valor divergente, suspeito ou ilegível:** informa que não conseguiu validar os dados apresentados e encaminha a conversa para atendimento humano.
+  - **Validação final:** o proprietário confere a entrada efetiva do dinheiro na conta bancária e só então confirma o pagamento. A IA não declara o Pix como pago apenas com base na imagem ou PDF enviado pelo cliente.
 - **Transbordo humano (*Handoff*):** se o cliente digitar `atendente` ou se um membro da equipe responder manualmente pelo WhatsApp ou pelo Painel, a IA pausa automaticamente até ser reativada.
+
+---
+
+## Galeria do Produto
+
+As capturas abaixo representam telas reais fornecidas durante a documentação do projeto. A galeria completa de imagens e demonstrações será mantida em [docs/media](docs/media/README.md).
+
+### Experiência do cliente
+
+- Catálogo inicial e categorias
+- Cardápio completo, busca e personalização de produtos
+- Checkout, escolha de entrega/retirada e pagamento
+- Histórico de pedidos e navegação mobile
+
+### Painel administrativo
+
+- Visão geral e indicadores
+- Gestão de pedidos e painel da cozinha
+- Gestão de produtos e categorias
+- Conexões e conversas do WhatsApp
+- Controle de estoque
+
+## Fluxo de pagamento Pix
+
+A leitura automatizada do comprovante é uma etapa de **interpretação de informações**, não uma integração bancária.
+
+1. O cliente envia uma imagem ou PDF do comprovante.
+2. A IA identifica os dados visíveis e extrai o valor informado.
+3. O sistema compara o valor apresentado com o total do pedido.
+4. O cliente é informado de que o comprovante foi recebido e está aguardando conferência.
+5. O proprietário verifica a movimentação diretamente na conta bancária e confirma o pagamento.
+
+**Regra essencial:** comprovante enviado pelo cliente não significa dinheiro recebido. A confirmação final depende da conferência do proprietário.
 
 ---
 
