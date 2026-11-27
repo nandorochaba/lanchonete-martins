@@ -73,7 +73,7 @@ export function useBilling(
       window.open(result.checkoutUrl, '_blank', 'noopener,noreferrer');
       setActionFeedback({
         type: 'info',
-        text: 'Link de pagamento aberto em nova aba. Após concluir, clique em "Verificar pagamento" para confirmar com o servidor.',
+        text: 'Link de pagamento aberto em nova aba. Após concluir, clique em "Verificar" para atualizar a situação.',
       });
     } else {
       setActionFeedback({
@@ -94,7 +94,7 @@ export function useBilling(
       if (statusRes.confirmedByBackend) {
         setActionFeedback({
           type: 'success',
-          text: 'Pagamento confirmado oficialmente pelo servidor! Atualizando sua assinatura...',
+          text: 'Pagamento aprovado! Atualizando os dados da sua assinatura...',
         });
         await Promise.all([refreshBilling(), onSubscriptionRefresh?.()]);
       } else {
