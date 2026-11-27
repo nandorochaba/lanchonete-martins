@@ -5,9 +5,10 @@ import {
   type SubscriptionRecord,
 } from '../schemas/subscriptionSchema';
 
-const DEFAULT_ADMIN_API_URL = 'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-admin';
-const ADMIN_API_URL =
-  (import.meta.env.VITE_ADMIN_API_URL as string | undefined) || DEFAULT_ADMIN_API_URL;
+const DEFAULT_BILLING_API_URL =
+  'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-billing';
+const BILLING_API_URL =
+  (import.meta.env.VITE_BILLING_API_URL as string | undefined) || DEFAULT_BILLING_API_URL;
 
 export const DEFAULT_TENANT_ID = 'lanchonete-martins';
 
@@ -157,7 +158,7 @@ export async function fetchSubscription(options?: {
   }
 
   try {
-    const res = await fetch(`${ADMIN_API_URL}/subscription`, {
+    const res = await fetch(`${BILLING_API_URL}/subscription`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',

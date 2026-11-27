@@ -1,5 +1,6 @@
 import { AlertCircle, Crown, RefreshCw } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAdminStore } from '../../../contexts/AdminStoreContext';
 import { BillingAlert } from '../components/BillingAlert';
 import { ImportantInformationCard } from '../components/ImportantInformationCard';
@@ -57,6 +58,25 @@ export function MyPlanPage() {
   });
 
   const billing = useBilling(subscription, refresh);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const returnCheckedRef = useRef(false);
+
+  // Ao retornar do checkout InfinitePay (?pagamento=retorno&fatura=...), valida oficialmente no servidor
+  useEffect(() => {
+    if (!subscription || returnCheckedRef.current) return;
+    if (searchParams.get('pagamento') !== 'retorno') return;
+    const faturaId = searchParams.get('fatura');
+    if (!faturaId) return;
+
+    returnCheckedRef.current = true;
+    const transactionNsu = searchParams.get('transaction_nsu');
+    const slug = searchParams.get('slug');
+    const receiptUrl = searchParams.get('receipt_url');
+
+    setPaymentModalOpen(true);
+    void billing.verifyInvoicePayment(faturaId, { transactionNsu, slug, receiptUrl });
+    setSearchParams({}, { replace: true });
+  }, [subscription, searchParams, setSearchParams, billing]);
 
   async function handleRefreshAll() {
     await Promise.all([refresh(), refreshUsage(), billing.refreshBilling()]);

@@ -19,7 +19,10 @@ export interface UseBillingResult {
   clearFeedback: () => void;
   refreshBilling: () => Promise<void>;
   startCheckout: (invoiceId: string) => Promise<CheckoutSessionResult>;
-  verifyInvoicePayment: (invoiceId: string) => Promise<void>;
+  verifyInvoicePayment: (
+    invoiceId: string,
+    returnParams?: { transactionNsu?: string | null; slug?: string | null; receiptUrl?: string | null }
+  ) => Promise<void>;
   updateMethod: (type: SubscriptionPaymentMethodType) => Promise<BillingOperationResult>;
   requestCancellation: (reason: string) => Promise<BillingOperationResult>;
 }
@@ -82,9 +85,12 @@ export function useBilling(
   }, []);
 
   const verifyInvoicePayment = useCallback(
-    async (invoiceId: string) => {
+    async (
+      invoiceId: string,
+      returnParams?: { transactionNsu?: string | null; slug?: string | null; receiptUrl?: string | null }
+    ) => {
       setActionFeedback(null);
-      const statusRes = await billingService.getPaymentStatus(invoiceId);
+      const statusRes = await billingService.getPaymentStatus(invoiceId, returnParams);
       if (statusRes.confirmedByBackend) {
         setActionFeedback({
           type: 'success',

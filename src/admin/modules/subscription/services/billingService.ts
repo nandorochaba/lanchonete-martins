@@ -9,9 +9,10 @@ import type {
 } from '../schemas/subscriptionSchema';
 import { fetchSubscription, SubscriptionServiceError } from './subscriptionService';
 
-const DEFAULT_ADMIN_API_URL = 'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-admin';
-const ADMIN_API_URL =
-  (import.meta.env.VITE_ADMIN_API_URL as string | undefined) || DEFAULT_ADMIN_API_URL;
+const DEFAULT_BILLING_API_URL =
+  'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-billing';
+const BILLING_API_URL =
+  (import.meta.env.VITE_BILLING_API_URL as string | undefined) || DEFAULT_BILLING_API_URL;
 
 async function authorizedBillingRequest<T>(
   path: string,
@@ -26,7 +27,7 @@ async function authorizedBillingRequest<T>(
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 14_000);
   try {
-    const res = await fetch(`${ADMIN_API_URL}${path}`, {
+    const res = await fetch(`${BILLING_API_URL}${path}`, {
       method: options.method ?? 'GET',
       headers: {
         Accept: 'application/json',
@@ -193,15 +194,24 @@ export const billingService = {
     return { ok: true, message: res.data?.message || 'Forma de pagamento atualizada.' };
   },
 
-  async getPaymentStatus(invoiceId: string): Promise<{
+  async getPaymentStatus(
+    invoiceId: string,
+    returnParams?: { transactionNsu?: string | null; slug?: string | null; receiptUrl?: string | null }
+  ): Promise<{
     status: SubscriptionInvoice['status'] | 'unknown';
     confirmedByBackend: boolean;
     message: string;
   }> {
+    const qs = new URLSearchParams();
+    if (returnParams?.transactionNsu) qs.set('transaction_nsu', returnParams.transactionNsu);
+    if (returnParams?.slug) qs.set('slug', returnParams.slug);
+    if (returnParams?.receiptUrl) qs.set('receipt_url', returnParams.receiptUrl);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+
     const res = await authorizedBillingRequest<{
       status?: SubscriptionInvoice['status'];
       message?: string;
-    }>(`/subscription/invoices/${encodeURIComponent(invoiceId)}/status`);
+    }>(`/subscription/invoices/${encodeURIComponent(invoiceId)}/status${suffix}`);
 
     if (res.status === 404 || res.status === 501) {
       return {
