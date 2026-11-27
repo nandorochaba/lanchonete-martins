@@ -31,6 +31,10 @@ export const ADMIN_MODULE_LOADERS: Record<string, Loader> = {
     () => import('./modules/settings/SettingsPage'),
     'SettingsPage'
   ),
+  '/admin/meu-plano': pick(
+    () => import('./modules/subscription/pages/MyPlanPage'),
+    'MyPlanPage'
+  ),
 };
 
 const lazyCache = new Map<string, ReturnType<typeof lazy>>();

@@ -3,6 +3,7 @@ import {
   Calendar,
   ChevronDown,
   Clock,
+  Crown,
   ExternalLink,
   LogOut,
   Menu,
@@ -35,6 +36,7 @@ const ROUTE_SUBTITLES: Record<string, string> = {
   '/admin/minha-loja': 'Horários de funcionamento, entrega, pagamentos e dados da loja.',
   '/admin/assistente-ia': 'Personalize como o assistente virtual atende seus clientes.',
   '/admin/configuracoes': 'Preferências do painel e histórico de atividades.',
+  '/admin/meu-plano': 'Aqui está um resumo da sua lanchonete hoje.',
 };
 
 interface AdminHeaderProps {
@@ -257,6 +259,14 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
                   >
                     <Store className="h-4 w-4 text-[#FFC800]" />
                     Minha Loja
+                  </Link>
+                  <Link
+                    to="/admin/meu-plano"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#D4D4D4] hover:bg-[#1E1E1E] hover:text-white"
+                  >
+                    <Crown className="h-4 w-4 text-[#FFC800]" />
+                    Meu Plano
                   </Link>
                   <Link
                     to="/admin/configuracoes"

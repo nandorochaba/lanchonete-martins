@@ -22,6 +22,7 @@ const TeamPage = lazyAdminModule('/admin/equipe');
 const StorePage = lazyAdminModule('/admin/minha-loja');
 const AssistantPage = lazyAdminModule('/admin/assistente-ia');
 const SettingsPage = lazyAdminModule('/admin/configuracoes');
+const MyPlanPage = lazyAdminModule('/admin/meu-plano');
 
 function RequireAdminAuth({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useAdminAuth();
@@ -181,6 +182,14 @@ function AdminRoutes() {
                     element={
                       <GuardedModule module="settings">
                         <SettingsPage />
+                      </GuardedModule>
+                    }
+                  />
+                  <Route
+                    path="meu-plano"
+                    element={
+                      <GuardedModule module="subscription">
+                        <MyPlanPage />
                       </GuardedModule>
                     }
                   />

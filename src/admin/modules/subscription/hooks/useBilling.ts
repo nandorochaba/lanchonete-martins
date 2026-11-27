@@ -1,0 +1,144 @@
+import { useCallback, useEffect, useState } from 'react';
+import type {
+  BillingOperationResult,
+  CheckoutSessionResult,
+  PaymentMethodSummary,
+  SubscriptionInvoice,
+  SubscriptionPaymentMethodType,
+  SubscriptionRecord,
+} from '../schemas/subscriptionSchema';
+import { billingService } from '../services/billingService';
+
+export interface UseBillingResult {
+  invoices: SubscriptionInvoice[];
+  paymentMethods: PaymentMethodSummary[];
+  isLoading: boolean;
+  isDemoData: boolean;
+  error: string | null;
+  actionFeedback: { type: 'success' | 'info' | 'error'; text: string } | null;
+  clearFeedback: () => void;
+  refreshBilling: () => Promise<void>;
+  startCheckout: (invoiceId: string) => Promise<CheckoutSessionResult>;
+  verifyInvoicePayment: (invoiceId: string) => Promise<void>;
+  updateMethod: (type: SubscriptionPaymentMethodType) => Promise<BillingOperationResult>;
+  requestCancellation: (reason: string) => Promise<BillingOperationResult>;
+}
+
+export function useBilling(
+  subscription: SubscriptionRecord | null,
+  onSubscriptionRefresh?: () => Promise<boolean>
+): UseBillingResult {
+  const [invoices, setInvoices] = useState<SubscriptionInvoice[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodSummary[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isDemoData, setIsDemoData] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'success' | 'info' | 'error';
+    text: string;
+  } | null>(null);
+
+  const refreshBilling = useCallback(async () => {
+    if (!subscription) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const [invRes, pmRes] = await Promise.all([
+        billingService.getInvoices(subscription.id),
+        billingService.getPaymentMethods(subscription.paymentMethod),
+      ]);
+      setInvoices(invRes.invoices);
+      setPaymentMethods(pmRes.methods);
+      setIsDemoData(invRes.isDemoData || pmRes.isDemoData);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível carregar as cobranças.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [subscription]);
+
+  useEffect(() => {
+    if (subscription) {
+      void refreshBilling();
+    }
+  }, [subscription, refreshBilling]);
+
+  const startCheckout = useCallback(async (invoiceId: string) => {
+    setActionFeedback(null);
+    const result = await billingService.createCheckout(invoiceId);
+    if (result.ok && result.checkoutUrl) {
+      window.open(result.checkoutUrl, '_blank', 'noopener,noreferrer');
+      setActionFeedback({
+        type: 'info',
+        text: 'Link de pagamento aberto em nova aba. Após concluir, clique em "Verificar pagamento" para confirmar com o servidor.',
+      });
+    } else {
+      setActionFeedback({
+        type: result.pendingIntegration ? 'info' : 'error',
+        text: result.message,
+      });
+    }
+    return result;
+  }, []);
+
+  const verifyInvoicePayment = useCallback(
+    async (invoiceId: string) => {
+      setActionFeedback(null);
+      const statusRes = await billingService.getPaymentStatus(invoiceId);
+      if (statusRes.confirmedByBackend) {
+        setActionFeedback({
+          type: 'success',
+          text: 'Pagamento confirmado oficialmente pelo servidor! Atualizando sua assinatura...',
+        });
+        await Promise.all([refreshBilling(), onSubscriptionRefresh?.()]);
+      } else {
+        setActionFeedback({
+          type: 'info',
+          text: statusRes.message,
+        });
+      }
+    },
+    [refreshBilling, onSubscriptionRefresh]
+  );
+
+  const updateMethod = useCallback(
+    async (type: SubscriptionPaymentMethodType) => {
+      setActionFeedback(null);
+      const result = await billingService.updatePaymentMethod(type);
+      setActionFeedback({
+        type: result.ok ? 'success' : result.pendingIntegration ? 'info' : 'error',
+        text: result.message,
+      });
+      if (result.ok) {
+        await Promise.all([refreshBilling(), onSubscriptionRefresh?.()]);
+      }
+      return result;
+    },
+    [refreshBilling, onSubscriptionRefresh]
+  );
+
+  const requestCancellation = useCallback(async (reason: string) => {
+    setActionFeedback(null);
+    const result = await billingService.cancelSubscription(reason);
+    setActionFeedback({
+      type: result.ok ? 'success' : result.pendingIntegration ? 'info' : 'error',
+      text: result.message,
+    });
+    return result;
+  }, []);
+
+  return {
+    invoices,
+    paymentMethods,
+    isLoading,
+    isDemoData,
+    error,
+    actionFeedback,
+    clearFeedback: () => setActionFeedback(null),
+    refreshBilling,
+    startCheckout,
+    verifyInvoicePayment,
+    updateMethod,
+    requestCancellation,
+  };
+}

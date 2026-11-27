@@ -23,7 +23,8 @@ export type AdminModuleId =
   | 'team'
   | 'store'
   | 'assistant'
-  | 'settings';
+  | 'settings'
+  | 'subscription';
 
 export type PermissionAction =
   | 'view'

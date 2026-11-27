@@ -4,6 +4,7 @@ import {
   Boxes,
   ChefHat,
   ClipboardList,
+  Crown,
   DollarSign,
   Home,
   MessageCircle,
@@ -59,6 +60,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItemConfig[] }> = [
       { id: 'store', label: 'Minha Loja', to: '/admin/minha-loja', icon: Store },
       { id: 'assistant', label: 'Assistente IA', to: '/admin/assistente-ia', icon: Bot },
       { id: 'settings', label: 'Configurações', to: '/admin/configuracoes', icon: Settings },
+      { id: 'subscription', label: 'Meu Plano', to: '/admin/meu-plano', icon: Crown },
     ],
   },
 ];

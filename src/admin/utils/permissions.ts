@@ -28,6 +28,7 @@ export const MODULE_LABELS: Record<AdminModuleId, string> = {
   store: 'Minha Loja',
   assistant: 'Assistente IA',
   settings: 'Configurações',
+  subscription: 'Meu Plano',
 };
 
 export const ACTION_LABELS: Record<PermissionAction, string> = {
@@ -65,6 +66,7 @@ export const DEFAULT_PERMISSION_MATRIX: RolePermissionMatrix = {
     store: ALL_ACTIONS,
     assistant: ALL_ACTIONS,
     settings: ALL_ACTIONS,
+    subscription: ALL_ACTIONS,
   },
   manager: {
     dashboard: ['view'],
@@ -80,6 +82,7 @@ export const DEFAULT_PERMISSION_MATRIX: RolePermissionMatrix = {
     store: ['view', 'edit'],
     assistant: ['view', 'edit'],
     settings: ['view'],
+    subscription: ['view'],
   },
   attendant: {
     dashboard: ['view'],
@@ -95,6 +98,7 @@ export const DEFAULT_PERMISSION_MATRIX: RolePermissionMatrix = {
     store: ['view'],
     assistant: ['view'],
     settings: [],
+    subscription: [],
   },
   kitchen: {
     dashboard: [],
@@ -110,6 +114,7 @@ export const DEFAULT_PERMISSION_MATRIX: RolePermissionMatrix = {
     store: [],
     assistant: [],
     settings: [],
+    subscription: [],
   },
 };
 
