@@ -1,3 +1,4 @@
+import { assertEdgeFunctionUrl, resolveEdgeFunctionUrl } from '../../../../utils/supabaseUrls';
 import { getSupabaseClient } from '../../../services/supabaseClient';
 import type {
   BillingOperationResult,
@@ -9,10 +10,10 @@ import type {
 } from '../schemas/subscriptionSchema';
 import { fetchSubscription, SubscriptionServiceError } from './subscriptionService';
 
-const DEFAULT_BILLING_API_URL =
-  'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-billing';
-const BILLING_API_URL =
-  (import.meta.env.VITE_BILLING_API_URL as string | undefined) || DEFAULT_BILLING_API_URL;
+const BILLING_API_URL = resolveEdgeFunctionUrl(
+  import.meta.env.VITE_BILLING_API_URL as string | undefined,
+  'martins-billing'
+);
 
 async function authorizedBillingRequest<T>(
   path: string,
@@ -24,10 +25,11 @@ async function authorizedBillingRequest<T>(
     throw new SubscriptionServiceError('Sessão expirada. Faça login novamente.', 401);
   }
 
+  const baseUrl = assertEdgeFunctionUrl(BILLING_API_URL, 'VITE_BILLING_API_URL');
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 14_000);
   try {
-    const res = await fetch(`${BILLING_API_URL}${path}`, {
+    const res = await fetch(`${baseUrl}${path}`, {
       method: options.method ?? 'GET',
       headers: {
         Accept: 'application/json',
@@ -70,7 +72,7 @@ export function createIsolatedDevInvoices(subscriptionId: string): SubscriptionI
       id: 'inv-dev-current',
       subscriptionId,
       referenceCode: `FAT-${currentDue.getFullYear()}${String(currentDue.getMonth() + 1).padStart(2, '0')}-01`,
-      amount: 249.0,
+      amount: 99.95,
       dueDate: currentDue.toISOString(),
       status: 'paid',
       paidAt: currentDue.toISOString(),
@@ -84,7 +86,7 @@ export function createIsolatedDevInvoices(subscriptionId: string): SubscriptionI
       id: 'inv-dev-next',
       subscriptionId,
       referenceCode: `FAT-${nextDue.getFullYear()}${String(nextDue.getMonth() + 1).padStart(2, '0')}-01`,
-      amount: 249.0,
+      amount: 99.95,
       dueDate: nextDue.toISOString(),
       status: 'pending',
       paidAt: null,

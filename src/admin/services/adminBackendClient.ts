@@ -1,4 +1,5 @@
 import { resolveCategoryFallbackImage, resolveProductFallbackImage } from '../../data/fallbackImages';
+import { assertEdgeFunctionUrl, resolveEdgeFunctionUrl } from '../../utils/supabaseUrls';
 import type {
   AdminCategory,
   AdminOrder,
@@ -25,12 +26,10 @@ import type {
 import { AdminServiceError } from './adminApiContracts';
 import { getSupabaseClient } from './supabaseClient';
 
-const DEFAULT_ADMIN_API_URL =
-  'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-admin';
-
-export const ADMIN_API_URL = (
-  (import.meta.env.VITE_ADMIN_API_URL as string | undefined) || DEFAULT_ADMIN_API_URL
-).replace(/\/+$/, '');
+export const ADMIN_API_URL = resolveEdgeFunctionUrl(
+  import.meta.env.VITE_ADMIN_API_URL as string | undefined,
+  'martins-admin'
+);
 
 export interface AdminBootstrapPayload {
   ok: boolean;
@@ -76,11 +75,12 @@ async function adminRequest<T>(
   options: { method?: string; body?: unknown; timeoutMs?: number } = {}
 ): Promise<T> {
   const token = await getAccessToken();
+  const baseUrl = assertEdgeFunctionUrl(ADMIN_API_URL, 'VITE_ADMIN_API_URL');
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
 
   try {
-    const res = await fetch(`${ADMIN_API_URL}${path}`, {
+    const res = await fetch(`${baseUrl}${path}`, {
       method: options.method ?? 'GET',
       headers: {
         Accept: 'application/json',

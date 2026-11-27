@@ -1,11 +1,12 @@
+import { assertEdgeFunctionUrl, resolveEdgeFunctionUrl } from '../../../../utils/supabaseUrls';
 import { getSupabaseClient } from '../../../services/supabaseClient';
 import type { UsageMetricItem } from '../schemas/subscriptionSchema';
 import { DEFAULT_TENANT_ID, SubscriptionServiceError } from './subscriptionService';
 
-const DEFAULT_BILLING_API_URL =
-  'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-billing';
-const BILLING_API_URL =
-  (import.meta.env.VITE_BILLING_API_URL as string | undefined) || DEFAULT_BILLING_API_URL;
+const BILLING_API_URL = resolveEdgeFunctionUrl(
+  import.meta.env.VITE_BILLING_API_URL as string | undefined,
+  'martins-billing'
+);
 
 export interface LiveUsageFallbackHints {
   whatsappMessagesCount?: number;
@@ -66,7 +67,8 @@ export async function fetchPlanUsage(options?: {
   const timeout = window.setTimeout(() => controller.abort(), 10_000);
 
   try {
-    const res = await fetch(`${BILLING_API_URL}/subscription/usage`, {
+    const baseUrl = assertEdgeFunctionUrl(BILLING_API_URL, 'VITE_BILLING_API_URL');
+    const res = await fetch(`${baseUrl}/subscription/usage`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',

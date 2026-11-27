@@ -1,11 +1,13 @@
 import {
   AlertCircle,
+  CheckCircle2,
   Copy,
   Eye,
   EyeOff,
   KeyRound,
   Loader2,
   Lock,
+  Minus,
   Plus,
   ShieldCheck,
   Sparkles,
@@ -58,7 +60,7 @@ export function TeamPage() {
     toggleTeamMemberActive,
     resetTeamMemberPassword,
   } = useAdminStore();
-  const { can, permissionMatrix, updateRolePermission } = useAdminAuth();
+  const { can, permissionMatrix } = useAdminAuth();
 
   const [selectedRoleTab, setSelectedRoleTab] = useState<AdminRole>('manager');
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -302,7 +304,7 @@ export function TeamPage() {
                 O que cada função pode fazer
               </h3>
               <p className="text-xs text-[#9C9C9C]">
-                Defina o que cada perfil da equipe pode visualizar ou alterar no painel.
+                Permissões oficiais aplicadas automaticamente pelo servidor para cada função da equipe.
               </p>
             </div>
           </div>
@@ -345,19 +347,25 @@ export function TeamPage() {
                     <td className="py-2.5 pr-4 font-semibold text-white">{MODULE_LABELS[mod]}</td>
                     {ALL_ACTIONS.map((act) => {
                       const checked = allowed.includes(act);
-                      const disabled = selectedRoleTab === 'owner' || !can('team', 'admin');
                       return (
                         <td key={act} className="px-2 py-2.5 text-center">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={disabled}
-                            onChange={(e) =>
-                              updateRolePermission(selectedRoleTab, mod, act, e.target.checked)
-                            }
-                            aria-label={`${ROLE_LABELS[selectedRoleTab]} - ${MODULE_LABELS[mod]} - ${ACTION_LABELS[act]}`}
-                            className="h-4 w-4 accent-[#FFC800] disabled:opacity-50"
-                          />
+                          {checked ? (
+                            <span
+                              title="Permitido pelo servidor"
+                              aria-label={`${ROLE_LABELS[selectedRoleTab]} - ${MODULE_LABELS[mod]} - ${ACTION_LABELS[act]}: Permitido`}
+                              className="inline-flex items-center justify-center text-[#16C75B]"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                            </span>
+                          ) : (
+                            <span
+                              title="Bloqueado"
+                              aria-label={`${ROLE_LABELS[selectedRoleTab]} - ${MODULE_LABELS[mod]} - ${ACTION_LABELS[act]}: Não permitido`}
+                              className="inline-flex items-center justify-center text-[#4A4A4A]"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </span>
+                          )}
                         </td>
                       );
                     })}

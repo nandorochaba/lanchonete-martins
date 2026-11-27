@@ -10,6 +10,7 @@ import {
   type ApiCatalogResponse,
   type ApiRestaurant,
 } from '../../services/martinsApi';
+import { resolveEdgeFunctionUrl } from '../../utils/supabaseUrls';
 import type {
   AdminBusinessHour,
   AdminCategory,
@@ -19,13 +20,10 @@ import type {
   OrderStatus,
 } from '../types';
 
-const DEFAULT_ASSISTANT_API_URL =
-  'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-assistant';
-
-export const ASSISTANT_API_URL = (
-  (import.meta.env.VITE_ASSISTANT_API_URL as string | undefined) ||
-  DEFAULT_ASSISTANT_API_URL
-).replace(/\/+$/, '');
+export const ASSISTANT_API_URL = resolveEdgeFunctionUrl(
+  import.meta.env.VITE_ASSISTANT_API_URL as string | undefined,
+  'martins-assistant'
+);
 
 export type AdminErrorCode =
   | 'OFFLINE'

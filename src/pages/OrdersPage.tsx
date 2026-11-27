@@ -37,7 +37,8 @@ export function OrdersPage() {
             Meus Pedidos
           </h1>
           <p className="mt-1 text-xs text-[#A5A5A5] sm:text-sm">
-            Pedidos registrados a partir deste dispositivo e encaminhados ao WhatsApp.
+            Resumo dos pedidos dos últimos 7 dias neste dispositivo (telefone e endereço completo
+            não ficam expostos).
           </p>
         </div>
 

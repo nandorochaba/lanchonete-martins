@@ -27,12 +27,6 @@ interface AdminAuthContextValue {
   requestPasswordReset: (email: string) => Promise<{ error: string | null }>;
   updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
   clearPasswordRecovery: () => void;
-  updateRolePermission: (
-    role: AdminRole,
-    module: AdminModuleId,
-    action: PermissionAction,
-    enabled: boolean
-  ) => void;
   logout: () => Promise<void>;
 }
 
@@ -65,9 +59,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() =>
     detectRecoveryFromUrl()
   );
-  const [permissionMatrix, setPermissionMatrix] = useState<RolePermissionMatrix>(() =>
-    structuredClone(DEFAULT_PERMISSION_MATRIX)
-  );
+  const permissionMatrix: RolePermissionMatrix = DEFAULT_PERMISSION_MATRIX;
 
   const supabaseAuthReady = isSupabaseConfigured();
 
@@ -239,25 +231,6 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     setIsPasswordRecovery(false);
   }, []);
 
-  const updateRolePermission = useCallback(
-    (role: AdminRole, module: AdminModuleId, action: PermissionAction, enabled: boolean) => {
-      if (role === 'owner') return;
-      setPermissionMatrix((prev) => {
-        const current = new Set(prev[role][module] ?? []);
-        if (enabled) current.add(action);
-        else current.delete(action);
-        return {
-          ...prev,
-          [role]: {
-            ...prev[role],
-            [module]: Array.from(current),
-          },
-        };
-      });
-    },
-    []
-  );
-
   const logout = useCallback(async () => {
     const client = getSupabaseClient();
     if (client) {
@@ -288,7 +261,6 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       requestPasswordReset,
       updatePassword,
       clearPasswordRecovery,
-      updateRolePermission,
       logout,
     }),
     [
@@ -302,7 +274,6 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       requestPasswordReset,
       updatePassword,
       clearPasswordRecovery,
-      updateRolePermission,
       logout,
     ]
   );

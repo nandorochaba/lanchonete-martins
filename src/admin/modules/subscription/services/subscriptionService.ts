@@ -1,3 +1,4 @@
+import { assertEdgeFunctionUrl, resolveEdgeFunctionUrl } from '../../../../utils/supabaseUrls';
 import { getSupabaseClient } from '../../../services/supabaseClient';
 import {
   assertSubscriptionTenantOwnership,
@@ -5,10 +6,10 @@ import {
   type SubscriptionRecord,
 } from '../schemas/subscriptionSchema';
 
-const DEFAULT_BILLING_API_URL =
-  'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-billing';
-const BILLING_API_URL =
-  (import.meta.env.VITE_BILLING_API_URL as string | undefined) || DEFAULT_BILLING_API_URL;
+const BILLING_API_URL = resolveEdgeFunctionUrl(
+  import.meta.env.VITE_BILLING_API_URL as string | undefined,
+  'martins-billing'
+);
 
 export const DEFAULT_TENANT_ID = 'lanchonete-martins';
 
@@ -53,7 +54,7 @@ export function createIsolatedDevSubscription(
       name: 'Plano Profissional',
       description:
         'Tudo o que você precisa para gerir sua lanchonete de forma completa e eficiente.',
-      price: 249.0,
+      price: 99.95,
       billingCycle: 'monthly',
       features: [
         { key: 'all_modules', label: 'Acesso completo a todos os módulos', included: true },
@@ -158,7 +159,8 @@ export async function fetchSubscription(options?: {
   }
 
   try {
-    const res = await fetch(`${BILLING_API_URL}/subscription`, {
+    const baseUrl = assertEdgeFunctionUrl(BILLING_API_URL, 'VITE_BILLING_API_URL');
+    const res = await fetch(`${baseUrl}/subscription`, {
       method: 'GET',
       headers: {
         Accept: 'application/json',

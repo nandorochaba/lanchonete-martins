@@ -12,6 +12,10 @@ import { useCatalog } from '../contexts/CatalogContext';
 import { useToast } from '../contexts/ToastContext';
 import { catalogRepository } from '../services/catalogRepository';
 import { MartinsApiError } from '../services/martinsApi';
+import {
+  isLocalOrderHistoryEnabled,
+  setLocalOrderHistoryEnabled,
+} from '../services/orderHistoryService';
 import type { CartItem, CreatedOrderResult, FulfillmentMode, Order } from '../types';
 import { formatBRL } from '../utils/currency';
 import {
@@ -79,6 +83,9 @@ export function CheckoutPage() {
 
   const [step, setStep] = useState<'form' | 'review'>('form');
   const [formState, setFormState] = useState<CheckoutFormState>(() => loadDraft());
+  const [saveHistoryLocally, setSaveHistoryLocally] = useState<boolean>(() =>
+    isLocalOrderHistoryEnabled()
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [registeredResult, setRegisteredResult] = useState<CreatedOrderResult | null>(
@@ -250,8 +257,15 @@ export function CheckoutPage() {
 
       setSubmittedSnapshot({ items: snapshotItems, fulfillmentMode: snapshotMode });
       setRegisteredResult(result);
-      recordRegisteredOrder(savedOrder);
+      if (saveHistoryLocally) {
+        recordRegisteredOrder(savedOrder);
+      }
       clearCart();
+      try {
+        window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignora
+      }
       idempotencyKeyRef.current = generateIdempotencyKey();
 
       // Abre o link oficial do WhatsApp retornado pelo backend
@@ -445,6 +459,25 @@ export function CheckoutPage() {
                 showModeToggle={false}
               />
             </div>
+
+            {!registeredResult && (
+              <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#242424] bg-[#101010] p-3 text-[11px] leading-relaxed text-[#A5A5A5]">
+                <input
+                  type="checkbox"
+                  checked={saveHistoryLocally}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setSaveHistoryLocally(next);
+                    setLocalOrderHistoryEnabled(next);
+                  }}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#FFC400]"
+                />
+                <span>
+                  Salvar resumo do pedido em <strong className="text-[#D4D4D4]">Meus Pedidos</strong>{' '}
+                  neste dispositivo (expira em 7 dias, sem expor telefone nem endereço).
+                </span>
+              </label>
+            )}
           </div>
         </aside>
       </div>

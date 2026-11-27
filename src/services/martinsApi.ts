@@ -1,11 +1,10 @@
 import type { CreateOrderPayload, CreatedOrderResult } from '../types';
+import { resolveEdgeFunctionUrl } from '../utils/supabaseUrls';
 
-const DEFAULT_API_BASE_URL =
-  'https://kdkiyiavoihfrhttmzea.supabase.co/functions/v1/martins-api';
-
-export const API_BASE_URL = (
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) || DEFAULT_API_BASE_URL
-).replace(/\/+$/, '');
+export const API_BASE_URL = resolveEdgeFunctionUrl(
+  import.meta.env.VITE_API_BASE_URL as string | undefined,
+  'martins-api'
+);
 
 // ============================================================================
 // DTOs brutos retornados pela Edge Function `martins-api` (Supabase)

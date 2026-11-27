@@ -126,6 +126,21 @@ export function StorePage() {
   };
 
   function handleSave() {
+    const trimmedInsta = form.instagramUrl.trim();
+    if (trimmedInsta) {
+      let validInsta = false;
+      try {
+        const parsed = new URL(trimmedInsta);
+        validInsta = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch {
+        validInsta = false;
+      }
+      if (!validInsta) {
+        showFeedback('Informe uma URL válida iniciando com https:// para o Instagram.', true);
+        return;
+      }
+    }
+
     const rawDigits = form.whatsappPhone.replace(/\D/g, '');
     const local =
       rawDigits.startsWith('55') && (rawDigits.length === 12 || rawDigits.length === 13)
@@ -134,6 +149,7 @@ export function StorePage() {
     const normalizedPhone = local.length === 10 || local.length === 11 ? `55${local}` : form.whatsappPhone;
     const res = updateStoreSettings({
       ...form,
+      instagramUrl: trimmedInsta,
       whatsappPhone: normalizedPhone,
       phone: normalizedPhone,
     });
