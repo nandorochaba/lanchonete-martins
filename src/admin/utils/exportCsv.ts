@@ -1,6 +1,10 @@
 function escapeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const str = String(value);
+  let str = String(value);
+  // Previne CSV Formula Injection em planilhas (Excel/LibreOffice), preservando números negativos puros
+  if (/^[=+\-@\t\r]/.test(str) && !/^-\d+([.,]\d+)?$/.test(str.trim())) {
+    str = `'${str}`;
+  }
   if (/[;"\n\r,]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
