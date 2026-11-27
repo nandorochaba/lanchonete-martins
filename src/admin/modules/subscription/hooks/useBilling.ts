@@ -70,11 +70,8 @@ export function useBilling(
     setActionFeedback(null);
     const result = await billingService.createCheckout(invoiceId);
     if (result.ok && result.checkoutUrl) {
-      window.open(result.checkoutUrl, '_blank', 'noopener,noreferrer');
-      setActionFeedback({
-        type: 'info',
-        text: 'Link de pagamento aberto em nova aba. Após concluir, clique em "Verificar" para atualizar a situação.',
-      });
+      // Redireciona na mesma aba; ao finalizar, a InfinitePay retorna automaticamente para /admin/meu-plano
+      window.location.assign(result.checkoutUrl);
     } else {
       setActionFeedback({
         type: result.pendingIntegration ? 'info' : 'error',
