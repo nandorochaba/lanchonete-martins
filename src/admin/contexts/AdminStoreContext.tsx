@@ -33,13 +33,14 @@ import {
   REALTIME_PUBLICATION_READY,
   subscribeToOrderEvents,
 } from '../services/realtimeService';
-import { isSupabaseConfigured } from '../services/supabaseClient';
+import { getSupabaseClient, isSupabaseConfigured } from '../services/supabaseClient';
 import type {
   AdminCategory,
   AdminCustomer,
   AdminNotification,
   AdminOrder,
   AdminProduct,
+  AdminRole,
   AdminStoreSettings,
   AdminUser,
   AssistantHealthStatus,
@@ -193,6 +194,17 @@ interface AdminStoreContextValue {
       password?: string;
     }
   ) => Promise<{ ok: boolean; message: string }>;
+  updateTeamMember: (
+    memberId: string,
+    member: {
+      name: string;
+      email: string;
+      phone: string;
+      role: AdminRole;
+      active: boolean;
+    }
+  ) => Promise<{ ok: boolean; message: string }>;
+  deleteTeamMember: (memberId: string) => Promise<{ ok: boolean; message: string }>;
   toggleTeamMemberActive: (memberId: string) => { ok: boolean; message: string };
   resetTeamMemberPassword: (
     memberId: string,
@@ -1265,6 +1277,170 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
     [isLiveAuthenticated, refreshAll, showLiveBanner]
   );
 
+  const updateTeamMember = useCallback(
+    async (
+      memberId: string,
+      member: {
+        name: string;
+        email: string;
+        phone: string;
+        role: AdminRole;
+        active: boolean;
+      }
+    ): Promise<{ ok: boolean; message: string }> => {
+      const cleanName = member.name.trim();
+      const cleanEmail = member.email.trim().toLowerCase();
+      const cleanPhone = member.phone.trim();
+
+      if (!cleanName || !cleanEmail || !cleanEmail.includes('@')) {
+        return { ok: false, message: 'Informe um nome e um e-mail válidos.' };
+      }
+
+      if (mode === 'demo') {
+        const target = demoTeam.find((m) => m.id === memberId);
+        if (!target) return { ok: false, message: 'Funcionário não encontrado.' };
+        const otherActiveOwners = demoTeam.filter(
+          (m) => m.id !== memberId && m.role === 'owner' && m.active
+        ).length;
+        if (target.role === 'owner' && (member.role !== 'owner' || !member.active) && otherActiveOwners < 1) {
+          return { ok: false, message: 'Mantenha pelo menos um Proprietário ativo no painel.' };
+        }
+        const parts = cleanName.split(/\s+/).filter(Boolean);
+        const initials =
+          parts.length === 1
+            ? parts[0].slice(0, 2).toUpperCase()
+            : `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+        setDemoTeam((prev) =>
+          prev.map((m) =>
+            m.id === memberId
+              ? {
+                  ...m,
+                  name: cleanName,
+                  email: cleanEmail,
+                  phone: cleanPhone,
+                  role: member.role,
+                  active: member.active,
+                  avatarInitials: initials,
+                }
+              : m
+          )
+        );
+        appendAuditLog({
+          category: 'permissions',
+          action: `Funcionário atualizado — ${cleanName}`,
+          targetEntity: 'Equipe',
+          targetId: cleanName,
+          beforeValue: `${target.name} (${target.role})`,
+          afterValue: `${cleanName} (${member.role})`,
+        });
+        return { ok: true, message: `Dados de "${cleanName}" atualizados com sucesso!` };
+      }
+
+      if (!isLiveAuthenticated) {
+        return {
+          ok: false,
+          message: 'Entre com sua conta de Proprietário para editar funcionários.',
+        };
+      }
+
+      try {
+        const target = liveTeam.find((m) => m.id === memberId);
+        const isEditingSelf = Boolean(
+          user &&
+            target &&
+            ((target.authUserId && target.authUserId === user.id) ||
+              target.email.toLowerCase() === user.email.toLowerCase())
+        );
+
+        await adminBackendClient.updateTeamMember(memberId, {
+          name: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone,
+          role: member.role,
+          active: member.active,
+        });
+
+        if (isEditingSelf) {
+          const client = getSupabaseClient();
+          if (client) {
+            await client.auth.refreshSession().catch(() => {});
+          }
+        }
+
+        showLiveBanner(`✓ Dados de "${cleanName}" atualizados com sucesso!`);
+        await refreshAll();
+        return { ok: true, message: `Dados de "${cleanName}" atualizados com sucesso!` };
+      } catch (err) {
+        return {
+          ok: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível atualizar os dados deste funcionário.',
+        };
+      }
+    },
+    [mode, demoTeam, liveTeam, user, isLiveAuthenticated, refreshAll, showLiveBanner, appendAuditLog]
+  );
+
+  const deleteTeamMember = useCallback(
+    async (memberId: string): Promise<{ ok: boolean; message: string }> => {
+      if (mode === 'demo') {
+        const target = demoTeam.find((m) => m.id === memberId);
+        if (!target) return { ok: false, message: 'Funcionário não encontrado.' };
+        const isSelf = Boolean(
+          user &&
+            ((target.authUserId && target.authUserId === user.id) ||
+              target.email.toLowerCase() === user.email.toLowerCase())
+        );
+        if (isSelf) {
+          return { ok: false, message: 'Você não pode excluir sua própria conta enquanto está conectado.' };
+        }
+        const otherActiveOwners = demoTeam.filter(
+          (m) => m.id !== memberId && m.role === 'owner' && m.active
+        ).length;
+        if (target.role === 'owner' && otherActiveOwners < 1) {
+          return { ok: false, message: 'Não é possível excluir o único Proprietário ativo do painel.' };
+        }
+        setDemoTeam((prev) => prev.filter((m) => m.id !== memberId));
+        appendAuditLog({
+          category: 'permissions',
+          action: `Funcionário excluído — ${target.name}`,
+          targetEntity: 'Equipe',
+          targetId: target.name,
+          beforeValue: `${target.email} (${target.role})`,
+          afterValue: 'Excluído',
+        });
+        return { ok: true, message: `Funcionário "${target.name}" excluído com sucesso.` };
+      }
+
+      if (!isLiveAuthenticated) {
+        return {
+          ok: false,
+          message: 'Entre com sua conta de Proprietário para excluir funcionários.',
+        };
+      }
+
+      try {
+        const target = liveTeam.find((m) => m.id === memberId);
+        await adminBackendClient.deleteTeamMember(memberId);
+        const label = target?.name ? `"${target.name}"` : 'Funcionário';
+        showLiveBanner(`✓ ${label} excluído com sucesso!`);
+        await refreshAll();
+        return { ok: true, message: `Acesso de ${label} removido permanentemente.` };
+      } catch (err) {
+        return {
+          ok: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível excluir este funcionário agora.',
+        };
+      }
+    },
+    [mode, demoTeam, liveTeam, user, isLiveAuthenticated, refreshAll, showLiveBanner, appendAuditLog]
+  );
+
   const toggleTeamMemberActive = useCallback(
     (memberId: string) => {
       if (mode === 'live') {
@@ -1274,8 +1450,11 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       }
       const target = demoTeam.find((m) => m.id === memberId);
       if (!target) return { ok: false, message: 'Membro não encontrado.' };
-      if (target.role === 'owner') {
-        return { ok: false, message: 'Não é permitido desativar o proprietário principal.' };
+      const otherActiveOwners = demoTeam.filter(
+        (m) => m.id !== memberId && m.role === 'owner' && m.active
+      ).length;
+      if (target.role === 'owner' && target.active && otherActiveOwners < 1) {
+        return { ok: false, message: 'Não é possível desativar o único Proprietário ativo.' };
       }
       setDemoTeam((prev) =>
         prev.map((m) => (m.id === memberId ? { ...m, active: !m.active } : m))
@@ -1591,6 +1770,8 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       addFinancialTransaction,
       recordDailyClosing,
       saveTeamMember,
+      updateTeamMember,
+      deleteTeamMember,
       toggleTeamMemberActive,
       resetTeamMemberPassword,
       updateStoreSettings,
@@ -1652,6 +1833,8 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       addFinancialTransaction,
       recordDailyClosing,
       saveTeamMember,
+      updateTeamMember,
+      deleteTeamMember,
       toggleTeamMemberActive,
       resetTeamMemberPassword,
       updateStoreSettings,

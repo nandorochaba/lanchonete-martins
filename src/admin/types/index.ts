@@ -36,6 +36,7 @@ export type PermissionAction =
 
 export interface AdminUser {
   id: string;
+  authUserId?: string | null;
   name: string;
   email: string;
   phone: string;

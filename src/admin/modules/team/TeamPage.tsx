@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Copy,
   Eye,
@@ -8,9 +9,11 @@ import {
   Loader2,
   Lock,
   Minus,
+  Pencil,
   Plus,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UserCheck,
   UserX,
 } from 'lucide-react';
@@ -57,10 +60,12 @@ export function TeamPage() {
   const {
     teamMembers,
     saveTeamMember,
+    updateTeamMember,
+    deleteTeamMember,
     toggleTeamMemberActive,
     resetTeamMemberPassword,
   } = useAdminStore();
-  const { can, permissionMatrix } = useAdminAuth();
+  const { user, can, permissionMatrix } = useAdminAuth();
 
   const [selectedRoleTab, setSelectedRoleTab] = useState<AdminRole>('manager');
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -76,12 +81,41 @@ export function TeamPage() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [savingMember, setSavingMember] = useState(false);
 
+  // Modal Editar Funcionário
+  const [editTarget, setEditTarget] = useState<AdminUser | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editRole, setEditRole] = useState<AdminRole>('attendant');
+  const [editActive, setEditActive] = useState(true);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Modal Excluir Funcionário
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletingMember, setDeletingMember] = useState(false);
+
   // Modal Redefinir Senha de Funcionário
   const [resetTarget, setResetTarget] = useState<AdminUser | null>(null);
   const [resetPassword, setResetPassword] = useState('');
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [savingReset, setSavingReset] = useState(false);
+
+  const activeOwnersCount = teamMembers.filter((m) => m.role === 'owner' && m.active).length;
+
+  function isCurrentUser(member: AdminUser): boolean {
+    if (!user) return false;
+    return Boolean(
+      (member.authUserId && member.authUserId === user.id) ||
+        member.email.toLowerCase() === user.email.toLowerCase()
+    );
+  }
+
+  function isLastActiveOwner(member: AdminUser): boolean {
+    return member.role === 'owner' && member.active && activeOwnersCount <= 1;
+  }
 
   const showFeedback = (text: string, isError = false) => {
     setFeedback({ text, isError });
@@ -130,6 +164,73 @@ export function TeamPage() {
     showFeedback(res.message, false);
   }
 
+  function openEditModal(member: AdminUser) {
+    const formattedPhone = member.phone ? formatPhoneBR(member.phone) : '';
+    setEditTarget(member);
+    setEditName(member.name);
+    setEditEmail(member.email);
+    setEditPhone(formattedPhone === '—' ? '' : formattedPhone);
+    setEditRole(member.role);
+    setEditActive(member.active);
+    setEditError(null);
+  }
+
+  async function handleConfirmEdit() {
+    if (!editTarget) return;
+    setEditError(null);
+
+    if (!editName.trim() || !editEmail.trim() || !editEmail.includes('@')) {
+      setEditError('Informe um nome e um e-mail de acesso válidos.');
+      return;
+    }
+
+    const phoneDigits = editPhone.replace(/\D/g, '');
+    if (editPhone.trim() && phoneDigits.length < 10) {
+      setEditError('Informe um telefone com DDD válido (ex: (34) 99999-9999) ou deixe em branco.');
+      return;
+    }
+
+    setSavingEdit(true);
+    const res = await updateTeamMember(editTarget.id, {
+      name: editName.trim(),
+      email: editEmail.trim().toLowerCase(),
+      phone: editPhone.trim(),
+      role: editRole,
+      active: editActive,
+    });
+    setSavingEdit(false);
+
+    if (!res.ok) {
+      setEditError(res.message);
+      return;
+    }
+
+    setEditTarget(null);
+    showFeedback(res.message, false);
+  }
+
+  function openDeleteModal(member: AdminUser) {
+    setDeleteTarget(member);
+    setDeleteError(null);
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+
+    setDeletingMember(true);
+    const res = await deleteTeamMember(deleteTarget.id);
+    setDeletingMember(false);
+
+    if (!res.ok) {
+      setDeleteError(res.message);
+      return;
+    }
+
+    setDeleteTarget(null);
+    showFeedback(res.message, false);
+  }
+
   function openResetModal(member: AdminUser) {
     setResetTarget(member);
     setResetPassword('');
@@ -157,6 +258,10 @@ export function TeamPage() {
     setResetTarget(null);
     showFeedback(`Senha de ${resetTarget.name} atualizada com sucesso!`);
   }
+
+  const editRoleOrStatusLocked = editTarget
+    ? isCurrentUser(editTarget) || isLastActiveOwner(editTarget)
+    : false;
 
   return (
     <div className="space-y-5">
@@ -214,7 +319,7 @@ export function TeamPage() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[780px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[#242424] text-[11px] font-semibold text-[#8E8E8E]">
                 <th className="pb-2.5 pr-3">Membro</th>
@@ -226,69 +331,119 @@ export function TeamPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#202020]">
-              {teamMembers.map((member) => (
-                <tr key={member.id}>
-                  <td className="py-3 pr-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFC800]/15 text-xs font-extrabold text-[#FFC800]">
-                        {member.avatarInitials}
-                      </span>
-                      <span className="font-bold text-white">{member.name}</span>
-                    </div>
-                  </td>
-                  <td className="py-3 pr-3 text-[#CFCFCF]">{member.email}</td>
-                  <td className="py-3 pr-3 tabular-nums text-[#A5A5A5]">
-                    {member.phone ? formatPhoneBR(member.phone) : '—'}
-                  </td>
-                  <td className="py-3 pr-3">
-                    <span className="rounded-full bg-[#FFC800]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#FFC800]">
-                      {ROLE_LABELS[member.role]}
-                    </span>
-                  </td>
-                  <td className="py-3 pr-3">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                        member.active
-                          ? 'bg-[#16C75B]/15 text-[#22E06B]'
-                          : 'bg-[#EF4444]/15 text-[#F87171]'
-                      }`}
-                    >
-                      {member.active ? (
-                        <UserCheck className="h-3 w-3" />
-                      ) : (
-                        <UserX className="h-3 w-3" />
-                      )}
-                      {member.active ? 'Ativo' : 'Desativado'}
-                    </span>
-                  </td>
-                  <td className="py-3 text-right">
-                    {can('team', 'edit') && (
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openResetModal(member)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#2C2C2C] bg-[#1E1E1E] px-2.5 py-1 text-[11px] font-semibold text-[#D4D4D4] transition hover:border-[#FFC800] hover:text-[#FFC800]"
-                        >
-                          <KeyRound className="h-3 w-3" />
-                          Alterar senha
-                        </button>
-                        {member.role !== 'owner' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const res = toggleTeamMemberActive(member.id);
-                              showFeedback(res.message, !res.ok);
-                            }}
-                            className="rounded-lg border border-[#2C2C2C] bg-[#1E1E1E] px-2.5 py-1 text-[11px] font-semibold text-[#D4D4D4] transition hover:border-[#FFC800] hover:text-white"
-                          >
-                            {member.active ? 'Desativar' : 'Reativar'}
-                          </button>
-                        )}
+              {teamMembers.map((member) => {
+                const self = isCurrentUser(member);
+                const soleOwner = isLastActiveOwner(member);
+                const canToggleStatus = can('team', 'edit') && (!member.active || (!self && !soleOwner));
+                const canDelete = can('team', 'delete') && !self && !soleOwner;
+
+                return (
+                  <tr key={member.id}>
+                    <td className="py-3 pr-3">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FFC800]/15 text-xs font-extrabold text-[#FFC800]">
+                          {member.avatarInitials}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-white">{member.name}</span>
+                          {self && (
+                            <span className="rounded-full border border-[#2E2E2E] bg-[#202020] px-2 py-0.5 text-[10px] font-semibold text-[#A5A5A5]">
+                              Você
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="py-3 pr-3 text-[#CFCFCF]">{member.email}</td>
+                    <td className="py-3 pr-3 tabular-nums text-[#A5A5A5]">
+                      {member.phone ? formatPhoneBR(member.phone) : '—'}
+                    </td>
+                    <td className="py-3 pr-3">
+                      <span className="rounded-full bg-[#FFC800]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#FFC800]">
+                        {ROLE_LABELS[member.role]}
+                      </span>
+                    </td>
+                    <td className="py-3 pr-3">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          member.active
+                            ? 'bg-[#16C75B]/15 text-[#22E06B]'
+                            : 'bg-[#EF4444]/15 text-[#F87171]'
+                        }`}
+                      >
+                        {member.active ? (
+                          <UserCheck className="h-3 w-3" />
+                        ) : (
+                          <UserX className="h-3 w-3" />
+                        )}
+                        {member.active ? 'Ativo' : 'Desativado'}
+                      </span>
+                    </td>
+                    <td className="py-3 text-right">
+                      {(can('team', 'edit') || can('team', 'delete')) && (
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          {can('team', 'edit') && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(member)}
+                              title={`Editar dados de ${member.name}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#2C2C2C] bg-[#1E1E1E] px-2.5 py-1 text-[11px] font-semibold text-[#D4D4D4] transition hover:border-[#FFC800] hover:text-[#FFC800]"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Editar
+                            </button>
+                          )}
+                          {can('team', 'edit') && (
+                            <button
+                              type="button"
+                              onClick={() => openResetModal(member)}
+                              title={`Alterar senha de ${member.name}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#2C2C2C] bg-[#1E1E1E] px-2.5 py-1 text-[11px] font-semibold text-[#D4D4D4] transition hover:border-[#FFC800] hover:text-[#FFC800]"
+                            >
+                              <KeyRound className="h-3 w-3" />
+                              Senha
+                            </button>
+                          )}
+                          {canToggleStatus && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = toggleTeamMemberActive(member.id);
+                                showFeedback(res.message, !res.ok);
+                              }}
+                              className="rounded-lg border border-[#2C2C2C] bg-[#1E1E1E] px-2.5 py-1 text-[11px] font-semibold text-[#D4D4D4] transition hover:border-[#FFC800] hover:text-white"
+                            >
+                              {member.active ? 'Desativar' : 'Reativar'}
+                            </button>
+                          )}
+                          {can('team', 'delete') && (
+                            <button
+                              type="button"
+                              disabled={!canDelete}
+                              onClick={() => canDelete && openDeleteModal(member)}
+                              title={
+                                self
+                                  ? 'Você não pode excluir sua própria conta'
+                                  : soleOwner
+                                    ? 'Mantenha pelo menos um Proprietário ativo'
+                                    : `Excluir ${member.name}`
+                              }
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                canDelete
+                                  ? 'border-[#EF4444]/30 bg-[#EF4444]/10 text-[#F87171] hover:border-[#EF4444] hover:bg-[#EF4444]/20 hover:text-red-200'
+                                  : 'cursor-not-allowed border-[#242424] bg-[#171717] text-[#555555]'
+                              }`}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Excluir
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -378,7 +533,7 @@ export function TeamPage() {
 
         <p className="inline-flex items-center gap-1.5 text-[11px] text-[#8E8E8E]">
           <Lock className="h-3.5 w-3.5 text-[#FFC800]" />
-          Apenas o Proprietário pode criar novos acessos, alterar senhas ou desativar funcionários.
+          Apenas o Proprietário pode criar, editar, excluir, alterar senhas ou desativar funcionários.
         </p>
       </div>
 
@@ -524,6 +679,216 @@ export function TeamPage() {
             <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
               <span>{modalError}</span>
+            </div>
+          )}
+        </div>
+      </AdminModal>
+
+      {/* Modal Editar Funcionário */}
+      <AdminModal
+        open={Boolean(editTarget)}
+        onClose={() => !savingEdit && setEditTarget(null)}
+        title={`Editar Funcionário — ${editTarget?.name ?? ''}`}
+        subtitle="Atualize nome, telefone/WhatsApp, e-mail de acesso, função ou situação."
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={savingEdit}
+              onClick={() => setEditTarget(null)}
+              className="rounded-xl border border-[#2E2E2E] bg-[#1A1A1A] px-4 py-2 text-xs text-[#D4D4D4] disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={savingEdit}
+              onClick={() => void handleConfirmEdit()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFC800] px-5 py-2 text-xs font-extrabold text-[#080808] hover:bg-[#F4B900] disabled:opacity-50"
+            >
+              {savingEdit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {savingEdit ? 'Salvando...' : 'Salvar Alterações'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+                Nome completo *
+              </label>
+              <input
+                type="text"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                placeholder="Ex: Camila Souza"
+                className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+                Telefone / WhatsApp
+              </label>
+              <input
+                type="text"
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                placeholder="(34) 99999-9999"
+                className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+              E-mail de acesso *
+            </label>
+            <input
+              type="email"
+              value={editEmail}
+              onChange={(e) => setEditEmail(e.target.value)}
+              placeholder="funcionario@email.com"
+              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">Função *</label>
+              <select
+                value={editRole}
+                disabled={editRoleOrStatusLocked}
+                onChange={(e) => setEditRole(e.target.value as AdminRole)}
+                className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <option value="attendant">Atendente — Pedidos e WhatsApp</option>
+                <option value="kitchen">Cozinha — Preparo de pedidos</option>
+                <option value="manager">Gerente — Operação e financeiro</option>
+                <option value="owner">Proprietário — Acesso total</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+                Situação do acesso
+              </label>
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] p-1">
+                <button
+                  type="button"
+                  disabled={editRoleOrStatusLocked}
+                  onClick={() => setEditActive(true)}
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                    editActive
+                      ? 'bg-[#16C75B]/20 text-[#22E06B]'
+                      : 'text-[#8E8E8E] hover:text-white'
+                  }`}
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  Ativo
+                </button>
+                <button
+                  type="button"
+                  disabled={editRoleOrStatusLocked}
+                  onClick={() => setEditActive(false)}
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                    !editActive
+                      ? 'bg-[#EF4444]/20 text-[#F87171]'
+                      : 'text-[#8E8E8E] hover:text-white'
+                  }`}
+                >
+                  <UserX className="h-3.5 w-3.5" />
+                  Desativado
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[#8E8E8E]">
+            {editRoleOrStatusLocked
+              ? editTarget && isCurrentUser(editTarget)
+                ? 'Por segurança, você não pode alterar sua própria função de Proprietário nem desativar o próprio acesso.'
+                : 'Por segurança, mantenha pelo menos um Proprietário ativo no painel.'
+              : ROLE_DESCRIPTIONS[editRole]}
+          </p>
+
+          {editError && (
+            <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+              <span>{editError}</span>
+            </div>
+          )}
+        </div>
+      </AdminModal>
+
+      {/* Modal Confirmar Exclusão de Funcionário */}
+      <AdminModal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deletingMember && setDeleteTarget(null)}
+        title="Excluir Funcionário"
+        subtitle="Esta ação remove o cadastro e o acesso ao painel permanentemente."
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={deletingMember}
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-xl border border-[#2E2E2E] bg-[#1A1A1A] px-4 py-2 text-xs text-[#D4D4D4] disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={deletingMember}
+              onClick={() => void handleConfirmDelete()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#EF4444] px-5 py-2 text-xs font-extrabold text-white transition hover:bg-red-600 disabled:opacity-50"
+            >
+              {deletingMember && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {deletingMember ? 'Excluindo...' : 'Excluir Funcionário'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EF4444]/15 text-[#EF4444]">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div className="space-y-1.5 text-xs leading-relaxed text-[#D4D4D4]">
+              <p>
+                Tem certeza que deseja excluir{' '}
+                <strong className="text-white">{deleteTarget?.name}</strong> da equipe?
+              </p>
+              <p className="text-[#9C9C9C]">
+                O acesso por e-mail/senha e código via WhatsApp será revogado imediatamente e não
+                poderá ser desfeito.
+              </p>
+            </div>
+          </div>
+
+          {deleteTarget && (
+            <div className="rounded-xl border border-[#262626] bg-[#0E0E0E] p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-white">{deleteTarget.name}</span>
+                <span className="rounded-full bg-[#FFC800]/15 px-2 py-0.5 text-[10px] font-bold text-[#FFC800]">
+                  {ROLE_LABELS[deleteTarget.role]}
+                </span>
+              </div>
+              <p className="mt-1 text-[#A5A5A5]">{deleteTarget.email}</p>
+              {deleteTarget.phone && (
+                <p className="mt-0.5 tabular-nums text-[#8E8E8E]">
+                  {formatPhoneBR(deleteTarget.phone)}
+                </p>
+              )}
+            </div>
+          )}
+
+          {deleteError && (
+            <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+              <span>{deleteError}</span>
             </div>
           )}
         </div>

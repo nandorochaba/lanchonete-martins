@@ -4,6 +4,7 @@ import type {
   AdminCategory,
   AdminOrder,
   AdminProduct,
+  AdminRole,
   AdminStoreSettings,
   AdminUser,
   AssistantSettings,
@@ -266,6 +267,26 @@ export const adminBackendClient = {
     return adminRequest<{ ok: boolean; member?: AdminUser }>('/team', {
       method: 'POST',
       body: member,
+    });
+  },
+  updateTeamMember(
+    id: string,
+    member: {
+      name: string;
+      email: string;
+      phone: string;
+      role: AdminRole;
+      active: boolean;
+    }
+  ) {
+    return adminRequest<{ ok: boolean; member?: AdminUser }>(`/team/${id}`, {
+      method: 'PUT',
+      body: member,
+    });
+  },
+  deleteTeamMember(id: string) {
+    return adminRequest<{ ok: boolean; deleted_id: string }>(`/team/${id}`, {
+      method: 'DELETE',
     });
   },
   toggleTeamMemberActive(id: string) {
