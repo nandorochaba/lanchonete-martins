@@ -95,7 +95,7 @@ export function AdminSidebar({
       <div className="flex h-full flex-col bg-[#0E0E0E] text-white">
         {/* Cabeçalho com logotipo oficial */}
         <div
-          className={`flex items-center border-b border-[#1E1E1E] px-4 py-4 ${
+          className={`flex items-center border-b border-[#1E1E1E] px-4 py-3 ${
             compact ? 'justify-center' : 'justify-between'
           }`}
         >
@@ -108,7 +108,7 @@ export function AdminSidebar({
             <img
               src={BRAND_FALLBACK_IMAGES.logo}
               alt="Lanchonete Martins"
-              className={compact ? 'h-9 w-9 object-contain' : 'h-14 w-auto object-contain'}
+              className={compact ? 'h-9 w-9 object-contain' : 'h-12 w-auto object-contain'}
             />
           </NavLink>
 
@@ -153,7 +153,7 @@ export function AdminSidebar({
         {/* Navegação agrupada */}
         <nav
           aria-label="Navegação do painel administrativo"
-          className="no-scrollbar flex-1 space-y-2 overflow-y-auto px-3 py-3"
+          className="no-scrollbar flex-1 space-y-1.5 overflow-y-auto px-3 py-2"
         >
           {NAV_GROUPS.map((group, groupIndex) => {
             const visibleItems = group.items.filter((item) => can(item.id, 'view'));
@@ -162,14 +162,14 @@ export function AdminSidebar({
             return (
               <div
                 key={group.title}
-                className={groupIndex > 0 ? 'border-t border-[#1D1D1D] pt-2.5' : ''}
+                className={groupIndex > 0 ? 'border-t border-[#1D1D1D] pt-2' : ''}
               >
                 {!compact && (
-                  <p className="mb-1.5 px-3 text-[10px] font-bold tracking-wider text-[#666666] uppercase">
+                  <p className="mb-1 px-3 text-[10px] font-bold tracking-wider text-[#666666] uppercase">
                     {group.title}
                   </p>
                 )}
-                <ul className="space-y-1">
+                <ul className="space-y-0.5">
                   {visibleItems.map((item) => {
                     const Icon = item.icon;
                     const badge = getBadgeCount(item.id);
@@ -187,8 +187,8 @@ export function AdminSidebar({
                           className={({ isActive }) =>
                             `group relative flex items-center rounded-xl transition-[background-color,color,box-shadow,transform] duration-200 ease-out active:scale-[0.98] ${
                               compact
-                                ? 'justify-center px-2 py-2.5'
-                                : 'justify-between gap-3 px-3.5 py-2.5'
+                                ? 'justify-center px-2 py-2'
+                                : 'justify-between gap-3 px-3.5 py-2'
                             } ${
                               isActive
                                 ? 'bg-[#FFC800] font-bold text-[#080808] shadow-md shadow-[#FFC800]/15'
@@ -240,17 +240,17 @@ export function AdminSidebar({
 
         {/* Card inferior da marca (fiel à referência) */}
         {!compact && (
-          <div className="border-t border-[#1D1D1D] p-3">
-            <div className="relative flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-[#262626] bg-gradient-to-br from-[#1A1A1A] to-[#111111] px-3.5 py-3">
-              <div className="relative z-10 max-w-[120px]">
-                <p className="font-display text-[12px] font-bold italic leading-snug text-[#F2F2F2]">
+          <div className="border-t border-[#1D1D1D] p-2.5">
+            <div className="relative flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-[#262626] bg-gradient-to-br from-[#1A1A1A] to-[#111111] px-3 py-2.5">
+              <div className="relative z-10 max-w-[125px]">
+                <p className="font-display text-[11.5px] font-bold italic leading-snug text-[#F2F2F2]">
                   Obrigado por fazer parte da nossa história!
                 </p>
               </div>
               <img
                 src="/images/products/hamburguer-bacon-supreme.webp"
                 alt="Hambúrguer artesanal Martins"
-                className="h-14 w-14 shrink-0 rounded-xl object-cover shadow-lg shadow-black/60"
+                className="h-12 w-12 shrink-0 rounded-xl object-cover shadow-lg shadow-black/60"
               />
             </div>
           </div>
