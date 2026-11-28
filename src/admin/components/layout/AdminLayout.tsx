@@ -9,7 +9,8 @@ import { AdminSidebar } from './AdminSidebar';
 export function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { liveActionBanner, clearLiveActionBanner } = useAdminStore();
+  const { liveActionBanner, clearLiveActionBanner, storeStatusToast, clearStoreStatusToast } =
+    useAdminStore();
   const { pathname } = useLocation();
 
   // Pré-carrega os demais módulos em segundo plano logo após abrir o painel.
@@ -77,6 +78,35 @@ export function AdminLayout() {
             </Suspense>
           </div>
         </main>
+
+        {/* Balão flutuante de status ao abrir/fechar a loja */}
+        {storeStatusToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4 print:hidden ${
+              collapsed ? 'lg:pl-[76px]' : 'lg:pl-[248px]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={clearStoreStatusToast}
+              aria-label={storeStatusToast.isOpen ? 'Loja Aberta' : 'Loja Fechada'}
+              className={`pointer-events-auto animate-slide-up inline-flex items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-extrabold tracking-tight transition hover:scale-[1.02] active:scale-[0.98] ${
+                storeStatusToast.isOpen
+                  ? 'bg-[#16C75B] text-[#052911] shadow-[0_12px_32px_rgba(22,199,91,0.38)] ring-1 ring-[#86EFAC]/50'
+                  : 'bg-[#EF4444] text-white shadow-[0_12px_32px_rgba(239,68,68,0.42)] ring-1 ring-red-300/35'
+              }`}
+            >
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  storeStatusToast.isOpen ? 'bg-[#052911]' : 'bg-white'
+                }`}
+              />
+              <span>{storeStatusToast.isOpen ? 'Loja Aberta' : 'Loja Fechada'}</span>
+            </button>
+          </div>
+        )}
 
         {/* Rodapé institucional fiel à imagem de referência */}
         <footer className="mt-auto border-t border-[#1A1A1A] px-4 py-3 sm:px-6 lg:px-7 print:hidden">

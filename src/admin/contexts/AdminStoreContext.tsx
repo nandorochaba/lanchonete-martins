@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -127,6 +128,8 @@ interface AdminStoreContextValue {
   loadError: string | null;
   liveActionBanner: { text: string; isError?: boolean } | null;
   clearLiveActionBanner: () => void;
+  storeStatusToast: { isOpen: boolean; id: number } | null;
+  clearStoreStatusToast: () => void;
   lastSyncedAt: string | null;
   connection: SystemConnectionState;
   assistantHealth: AssistantHealthStatus | null;
@@ -306,6 +309,11 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
     text: string;
     isError?: boolean;
   } | null>(null);
+  const [storeStatusToast, setStoreStatusToast] = useState<{
+    isOpen: boolean;
+    id: number;
+  } | null>(null);
+  const storeStatusTimerRef = useRef<number | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [soundAlertsEnabled, setSoundAlertsEnabled] = useState(true);
 
@@ -369,6 +377,33 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
   const showLiveBanner = useCallback((text: string, isError = false) => {
     setLiveActionBanner({ text, isError });
     window.setTimeout(() => setLiveActionBanner(null), 5000);
+  }, []);
+
+  const clearStoreStatusToast = useCallback(() => {
+    if (storeStatusTimerRef.current) {
+      window.clearTimeout(storeStatusTimerRef.current);
+      storeStatusTimerRef.current = null;
+    }
+    setStoreStatusToast(null);
+  }, []);
+
+  const showStoreStatusToast = useCallback((isOpen: boolean) => {
+    if (storeStatusTimerRef.current) {
+      window.clearTimeout(storeStatusTimerRef.current);
+    }
+    setStoreStatusToast({ isOpen, id: Date.now() });
+    storeStatusTimerRef.current = window.setTimeout(() => {
+      setStoreStatusToast(null);
+      storeStatusTimerRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (storeStatusTimerRef.current) {
+        window.clearTimeout(storeStatusTimerRef.current);
+      }
+    };
   }, []);
 
   const appendAuditLog = useCallback(
@@ -559,9 +594,44 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
   const toggleStoreOpen = useCallback(
     (nextOpen: boolean, reason?: string) => {
       if (mode === 'live') {
-        return runLiveBackend(nextOpen ? 'Abrir Loja' : 'Fechar Loja', () =>
-          adminBackendClient.toggleStoreOpen(nextOpen)
-        );
+        if (!isLiveAuthenticated) {
+          return {
+            ok: false,
+            message: 'Entre com sua conta da lanchonete na tela de login para alterar o status da loja.',
+          };
+        }
+        const prevManual = liveStoreSettings.manualIsOpen;
+        const prevIsOpen = liveStoreSettings.isOpen;
+        const prevDeliveryOpen = liveStoreSettings.deliveryOpenNow;
+        setLiveStoreSettings((prev) => ({
+          ...prev,
+          manualIsOpen: nextOpen,
+          isOpen: nextOpen && prev.withinBusinessHours,
+          deliveryOpenNow: nextOpen && Boolean(prev.withinDeliveryHours),
+        }));
+        showStoreStatusToast(nextOpen);
+        void adminBackendClient
+          .toggleStoreOpen(nextOpen)
+          .then(async () => {
+            await refreshAll();
+          })
+          .catch((err) => {
+            setLiveStoreSettings((prev) => ({
+              ...prev,
+              manualIsOpen: prevManual,
+              isOpen: prevIsOpen,
+              deliveryOpenNow: prevDeliveryOpen,
+            }));
+            clearStoreStatusToast();
+            showLiveBanner(
+              err instanceof Error ? err.message : 'Não foi possível alterar o status da loja.',
+              true
+            );
+          });
+        return {
+          ok: true,
+          message: nextOpen ? 'Loja Aberta' : 'Loja Fechada',
+        };
       }
 
       const prevState = demoStore.isOpen;
@@ -571,6 +641,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
         manualIsOpen: nextOpen,
         temporaryPauseReason: nextOpen ? '' : (reason?.trim() ?? ''),
       }));
+      showStoreStatusToast(nextOpen);
       appendAuditLog({
         category: 'store_status',
         action: nextOpen ? 'Loja aberta manualmente' : 'Loja fechada manualmente',
@@ -581,12 +652,22 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       });
       return {
         ok: true,
-        message: nextOpen
-          ? 'Loja marcada como aberta!'
-          : 'Loja marcada como fechada! Novos pedidos pausados.',
+        message: nextOpen ? 'Loja Aberta' : 'Loja Fechada',
       };
     },
-    [mode, runLiveBackend, demoStore.isOpen, appendAuditLog]
+    [
+      mode,
+      isLiveAuthenticated,
+      liveStoreSettings.manualIsOpen,
+      liveStoreSettings.isOpen,
+      liveStoreSettings.deliveryOpenNow,
+      showStoreStatusToast,
+      clearStoreStatusToast,
+      refreshAll,
+      showLiveBanner,
+      demoStore.isOpen,
+      appendAuditLog,
+    ]
   );
 
   const updateOrderStatus = useCallback(
@@ -1725,6 +1806,8 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       loadError,
       liveActionBanner,
       clearLiveActionBanner: () => setLiveActionBanner(null),
+      storeStatusToast,
+      clearStoreStatusToast,
       lastSyncedAt,
       connection,
       assistantHealth,
@@ -1789,6 +1872,8 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       isLoadingData,
       loadError,
       liveActionBanner,
+      storeStatusToast,
+      clearStoreStatusToast,
       lastSyncedAt,
       connection,
       assistantHealth,

@@ -685,7 +685,7 @@ export function DashboardPage() {
         onClose={() => setStoreConfirmOpen(false)}
         onConfirm={() => {
           const res = toggleStoreOpen(!storeSettings.manualIsOpen);
-          showFeedback(res.message, !res.ok);
+          if (!res.ok) showFeedback(res.message, true);
         }}
         title={
           storeSettings.manualIsOpen
