@@ -8,6 +8,10 @@ import {
   type ReactNode,
 } from 'react';
 import { getSupabaseClient, isSupabaseConfigured } from '../services/supabaseClient';
+import {
+  requestWhatsAppLoginCode,
+  verifyWhatsAppLoginCode,
+} from '../services/whatsappOtpService';
 import type { AdminModuleId, AdminRole, AdminUser, PermissionAction } from '../types';
 import {
   DEFAULT_PERMISSION_MATRIX,
@@ -24,6 +28,10 @@ interface AdminAuthContextValue {
   permissionMatrix: RolePermissionMatrix;
   can: (module: AdminModuleId, action: PermissionAction) => boolean;
   loginWithSupabase: (email: string, password: string) => Promise<{ error: string | null }>;
+  requestWhatsAppOtp: (
+    identifier: string
+  ) => Promise<{ error: string | null; message?: string; cooldownSeconds?: number }>;
+  verifyWhatsAppOtp: (identifier: string, code: string) => Promise<{ error: string | null }>;
   requestPasswordReset: (email: string) => Promise<{ error: string | null }>;
   updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
   clearPasswordRecovery: () => void;
@@ -186,6 +194,59 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     return { error: null };
   }, []);
 
+  const requestWhatsAppOtp = useCallback(async (identifier: string) => {
+    const res = await requestWhatsAppLoginCode(identifier);
+    if (!res.ok) {
+      return {
+        error: res.error || 'Não foi possível enviar o código no WhatsApp agora.',
+        cooldownSeconds: res.cooldownSeconds,
+      };
+    }
+    return {
+      error: null,
+      message: res.message,
+      cooldownSeconds: res.cooldownSeconds ?? 45,
+    };
+  }, []);
+
+  const verifyWhatsAppOtp = useCallback(async (identifier: string, code: string) => {
+    const client = getSupabaseClient();
+    if (!client) {
+      return {
+        error: 'O acesso administrativo está temporariamente indisponível. Tente novamente.',
+      };
+    }
+
+    const res = await verifyWhatsAppLoginCode(identifier, code);
+    if (!res.ok || !res.tokenHash) {
+      return {
+        error: res.error || 'Código inválido ou expirado. Confira os 6 dígitos e tente novamente.',
+      };
+    }
+
+    const { data, error } = await client.auth.verifyOtp({
+      token_hash: res.tokenHash,
+      type: 'magiclink',
+    });
+
+    if (error || !data?.user) {
+      return {
+        error: 'Não foi possível validar sua sessão agora. Solicite um novo código e tente novamente.',
+      };
+    }
+
+    const role = parseValidRole(data.user.app_metadata?.role);
+    if (!role) {
+      await client.auth.signOut().catch(() => {});
+      return {
+        error: 'Esta conta não tem permissão para acessar o painel da Lanchonete Martins.',
+      };
+    }
+
+    setIsPasswordRecovery(false);
+    return { error: null };
+  }, []);
+
   const requestPasswordReset = useCallback(async (email: string) => {
     const client = getSupabaseClient();
     if (!client) {
@@ -258,6 +319,8 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       permissionMatrix,
       can,
       loginWithSupabase,
+      requestWhatsAppOtp,
+      verifyWhatsAppOtp,
       requestPasswordReset,
       updatePassword,
       clearPasswordRecovery,
@@ -271,6 +334,8 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       permissionMatrix,
       can,
       loginWithSupabase,
+      requestWhatsAppOtp,
+      verifyWhatsAppOtp,
       requestPasswordReset,
       updatePassword,
       clearPasswordRecovery,
