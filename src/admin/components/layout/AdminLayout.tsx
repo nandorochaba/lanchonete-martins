@@ -84,9 +84,7 @@ export function AdminLayout() {
           <div
             role="status"
             aria-live="polite"
-            className={`pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4 print:hidden ${
-              collapsed ? 'lg:pl-[76px]' : 'lg:pl-[248px]'
-            }`}
+            className="pointer-events-none fixed bottom-5 right-4 z-50 flex justify-end sm:bottom-6 sm:right-6 print:hidden"
           >
             <button
               type="button"
