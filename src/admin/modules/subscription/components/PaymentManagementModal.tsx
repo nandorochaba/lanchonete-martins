@@ -1,9 +1,7 @@
 import {
   Check,
   CheckCircle2,
-  Clock,
   CreditCard,
-  Download,
   ExternalLink,
   FileText,
   Headphones,
@@ -512,52 +510,6 @@ export function PaymentManagementModal({
                       </div>
                     </div>
                   )}
-                </section>
-
-                {/* Card 2: Faturas (atalho direto) */}
-                <section className="flex flex-col gap-3 rounded-2xl border border-[#262626] bg-[#161616] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-3.5">
-                    <FileText className="h-5 w-5 shrink-0 text-[#FFC800]" />
-                    <div>
-                      <h4 className="font-display text-sm font-extrabold text-white sm:text-[15px]">
-                        Faturas
-                      </h4>
-                      <p className="text-xs text-[#A5A5A5]">
-                        Acesse suas faturas e comprovantes de pagamento.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('invoices')}
-                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[#323232] bg-[#1D1D1D] px-4 py-2 text-xs font-bold text-white transition hover:border-[#FFC800]/60 hover:text-[#FFC800]"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Ver Faturas
-                  </button>
-                </section>
-
-                {/* Card 3: Histórico de Cobranças (atalho direto) */}
-                <section className="flex flex-col gap-3 rounded-2xl border border-[#262626] bg-[#161616] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-3.5">
-                    <History className="h-5 w-5 shrink-0 text-[#FFC800]" />
-                    <div>
-                      <h4 className="font-display text-sm font-extrabold text-white sm:text-[15px]">
-                        Histórico de Cobranças
-                      </h4>
-                      <p className="text-xs text-[#A5A5A5]">
-                        Consulte o histórico de suas cobranças e pagamentos.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('history')}
-                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[#323232] bg-[#1D1D1D] px-4 py-2 text-xs font-bold text-white transition hover:border-[#FFC800]/60 hover:text-[#FFC800]"
-                  >
-                    <Clock className="h-3.5 w-3.5" />
-                    Ver Histórico
-                  </button>
                 </section>
               </>
             )}
