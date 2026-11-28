@@ -18,7 +18,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BRAND_FALLBACK_IMAGES } from '../../../../data/fallbackImages';
 import type { UseBillingResult } from '../hooks/useBilling';
 import type {
@@ -130,6 +130,13 @@ export function PaymentManagementModal({
   const [updatingMethod, setUpdatingMethod] = useState(false);
   const [busyInvoiceId, setBusyInvoiceId] = useState<string | null>(null);
   const [expandedChargeId, setExpandedChargeId] = useState<string | null>(null);
+  const contentScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (contentScrollRef.current) {
+      contentScrollRef.current.scrollTop = 0;
+    }
+  }, [activeTab, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -228,7 +235,7 @@ export function PaymentManagementModal({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="animate-scale-in relative flex max-h-[92dvh] w-full max-w-[980px] flex-col overflow-hidden rounded-2xl border border-[#2A2A2A] bg-[#0D0D0D] shadow-2xl shadow-black/90 md:grid md:grid-cols-[248px_minmax(0,1fr)]">
+      <div className="animate-scale-in relative flex h-[min(88dvh,700px)] w-full max-w-[980px] flex-col overflow-hidden rounded-2xl border border-[#2A2A2A] bg-[#0D0D0D] shadow-2xl shadow-black/90 md:grid md:h-[min(560px,88dvh)] md:grid-cols-[248px_minmax(0,1fr)]">
         {/* Acentos gráficos amarelos nos cantos inferiores (fiel à referência) */}
         <svg
           viewBox="0 0 120 36"
@@ -254,13 +261,13 @@ export function PaymentManagementModal({
           type="button"
           onClick={handleClose}
           aria-label="Fechar janela"
-          className="absolute right-4 top-4 z-30 flex h-8 w-8 items-center justify-center rounded-lg text-[#9E9E9E] transition hover:bg-[#1E1E1E] hover:text-white"
+          className="absolute right-5 top-4 z-30 flex h-8 w-8 items-center justify-center rounded-lg text-[#9E9E9E] transition hover:bg-[#1E1E1E] hover:text-white"
         >
           <X className="h-5 w-5" />
         </button>
 
         {/* ==================== SIDEBAR ESQUERDA ==================== */}
-        <aside className="flex flex-col justify-between border-b border-[#1E1E1E] bg-[#101010] p-4 sm:p-5 md:border-b-0 md:border-r">
+        <aside className="flex shrink-0 flex-col justify-between border-b border-[#1E1E1E] bg-[#101010] p-4 sm:p-5 md:h-full md:min-h-0 md:overflow-y-auto md:border-b-0 md:border-r">
           <div>
             {/* Logo oficial + Título */}
             <div className="flex flex-col items-center text-center">
@@ -339,8 +346,11 @@ export function PaymentManagementModal({
         </aside>
 
         {/* ==================== ÁREA PRINCIPAL DIREITA ==================== */}
-        <div className="flex flex-1 flex-col justify-between overflow-y-auto bg-[#0D0D0D] p-5 sm:p-7">
-          <div className="space-y-5">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0D0D0D]">
+          <div
+            ref={contentScrollRef}
+            className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 pb-4 sm:p-7 sm:pb-5"
+          >
             {/* Feedback de operação (sucesso / erro / aviso) */}
             {billing.actionFeedback && (
               <div
@@ -822,8 +832,8 @@ export function PaymentManagementModal({
             )}
           </div>
 
-          {/* Rodapé informativo discreto (sem termos técnicos, fiel à referência) */}
-          <div className="mt-6 flex items-center gap-2 border-t border-[#1E1E1E] pt-4 text-xs text-[#9E9E9E]">
+          {/* Rodapé informativo discreto (fixo na base da área direita) */}
+          <div className="flex shrink-0 items-center gap-2 border-t border-[#1E1E1E] bg-[#0D0D0D] px-5 py-3.5 text-xs text-[#9E9E9E] sm:px-7">
             <Info className="h-4 w-4 shrink-0 text-[#A5A5A5]" />
             <span>
               As cobranças são processadas com segurança pelo nosso parceiro de pagamentos.
