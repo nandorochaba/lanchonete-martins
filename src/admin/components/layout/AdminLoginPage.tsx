@@ -294,8 +294,9 @@ export function AdminLoginPage() {
                         />
                       </div>
                       <p className="mt-1.5 text-[11px] leading-relaxed text-[#8E8E8E]">
-                        Enviaremos um código único de 6 dígitos diretamente no WhatsApp cadastrado na
-                        equipe.
+                        Enviaremos um código de 6 dígitos pelo WhatsApp oficial da{' '}
+                        <span className="font-semibold text-[#BDBDBD]">Sanyr Tecnologia</span> para o
+                        número cadastrado na equipe.
                       </p>
                     </div>
 
