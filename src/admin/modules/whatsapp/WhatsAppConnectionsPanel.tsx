@@ -83,7 +83,7 @@ const CHANNEL_CARDS: ChannelCardMeta[] = [
 ];
 
 export function WhatsAppConnectionsPanel() {
-  const { isLiveAuthenticated } = useAdminStore();
+  const { isLiveAuthenticated, showFloatingToast } = useAdminStore();
   const { can } = useAdminAuth();
 
   const canManage = can('store', 'edit') || can('assistant', 'edit');
@@ -98,12 +98,13 @@ export function WhatsAppConnectionsPanel() {
     Partial<Record<WhatsAppChannelKey, WhatsAppQrPayload>>
   >({});
   const [confirmDisconnect, setConfirmDisconnect] = useState<WhatsAppChannelKey | null>(null);
-  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
-  const showFeedback = useCallback((text: string, isError = false) => {
-    setFeedback({ text, isError });
-    window.setTimeout(() => setFeedback(null), 5000);
-  }, []);
+  const showFeedback = useCallback(
+    (text: string, isError = false) => {
+      showFloatingToast(text, isError, { durationMs: 5000 });
+    },
+    [showFloatingToast]
+  );
 
   const refreshConnections = useCallback(
     async (silent = false) => {
@@ -277,19 +278,6 @@ export function WhatsAppConnectionsPanel() {
 
   return (
     <div className="space-y-5">
-      {feedback && (
-        <div
-          role="status"
-          className={`animate-slide-up rounded-2xl border px-4 py-3 text-xs font-semibold ${
-            feedback.isError
-              ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-red-200'
-              : 'border-[#16C75B]/40 bg-[#16C75B]/15 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
       {!isLiveAuthenticated && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FFC800]/30 bg-[#FFC800]/10 px-4 py-3.5 text-xs">
           <div className="space-y-0.5">

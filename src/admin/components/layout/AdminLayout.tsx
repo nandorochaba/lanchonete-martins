@@ -9,8 +9,7 @@ import { AdminSidebar } from './AdminSidebar';
 export function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { liveActionBanner, clearLiveActionBanner, storeStatusToast, clearStoreStatusToast } =
-    useAdminStore();
+  const { floatingToasts, dismissFloatingToast } = useAdminStore();
   const { pathname } = useLocation();
 
   // Pré-carrega os demais módulos em segundo plano logo após abrir o painel.
@@ -43,26 +42,6 @@ export function AdminLayout() {
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         <AdminHeader onOpenMobileMenu={() => setMobileOpen(true)} />
 
-        {liveActionBanner && (
-          <div
-            role="status"
-            className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-xs font-semibold sm:px-6 lg:px-7 print:hidden ${
-              liveActionBanner.isError
-                ? 'border-[#EF4444]/35 bg-[#EF4444]/15 text-red-200'
-                : 'border-[#16C75B]/35 bg-[#16C75B]/15 text-emerald-200'
-            }`}
-          >
-            <span>{liveActionBanner.text}</span>
-            <button
-              type="button"
-              onClick={clearLiveActionBanner}
-              className="text-xs opacity-75 hover:opacity-100"
-            >
-              ×
-            </button>
-          </div>
-        )}
-
         <main className="flex-1 px-4 py-5 sm:px-6 lg:px-7">
           <div className="mx-auto w-full max-w-[1440px]">
             <Suspense
@@ -79,30 +58,40 @@ export function AdminLayout() {
           </div>
         </main>
 
-        {/* Balão flutuante de status ao abrir/fechar a loja */}
-        {storeStatusToast && (
+        {/* Notificações flutuantes no canto inferior direito do painel */}
+        {floatingToasts.length > 0 && (
           <div
-            role="status"
             aria-live="polite"
-            className="pointer-events-none fixed bottom-5 right-4 z-50 flex justify-end sm:bottom-6 sm:right-6 print:hidden"
+            className="pointer-events-none fixed bottom-5 right-4 z-[60] flex max-w-[calc(100vw-2rem)] flex-col items-end gap-2 sm:bottom-6 sm:right-6 sm:max-w-md print:hidden"
           >
-            <button
-              type="button"
-              onClick={clearStoreStatusToast}
-              aria-label={storeStatusToast.isOpen ? 'Loja Aberta' : 'Loja Fechada'}
-              className={`pointer-events-auto animate-slide-up inline-flex items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-extrabold tracking-tight transition hover:scale-[1.02] active:scale-[0.98] ${
-                storeStatusToast.isOpen
-                  ? 'bg-[#16C75B] text-[#052911] shadow-[0_12px_32px_rgba(22,199,91,0.38)] ring-1 ring-[#86EFAC]/50'
-                  : 'bg-[#EF4444] text-white shadow-[0_12px_32px_rgba(239,68,68,0.42)] ring-1 ring-red-300/35'
-              }`}
-            >
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${
-                  storeStatusToast.isOpen ? 'bg-[#052911]' : 'bg-white'
-                }`}
-              />
-              <span>{storeStatusToast.isOpen ? 'Loja Aberta' : 'Loja Fechada'}</span>
-            </button>
+            {floatingToasts.map((toast) => {
+              const isCompactPill = toast.isStoreStatus || toast.text.length <= 44;
+              return (
+                <button
+                  key={toast.id}
+                  type="button"
+                  role="status"
+                  onClick={() => dismissFloatingToast(toast.id)}
+                  title="Clique para fechar"
+                  className={`pointer-events-auto animate-slide-up inline-flex items-center gap-2.5 font-extrabold tracking-tight transition hover:scale-[1.02] active:scale-[0.98] ${
+                    isCompactPill
+                      ? 'rounded-full px-5 py-2.5 text-sm'
+                      : 'rounded-2xl px-4 py-2.5 text-left text-xs leading-snug sm:text-[13px]'
+                  } ${
+                    toast.isError
+                      ? 'bg-[#EF4444] text-white shadow-[0_12px_32px_rgba(239,68,68,0.42)] ring-1 ring-red-300/35'
+                      : 'bg-[#16C75B] text-[#052911] shadow-[0_12px_32px_rgba(22,199,91,0.38)] ring-1 ring-[#86EFAC]/50'
+                  }`}
+                >
+                  <span
+                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                      toast.isError ? 'bg-white' : 'bg-[#052911]'
+                    }`}
+                  />
+                  <span>{toast.text}</span>
+                </button>
+              );
+            })}
           </div>
         )}
 

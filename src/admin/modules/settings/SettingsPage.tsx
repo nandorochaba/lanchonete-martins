@@ -80,6 +80,7 @@ export function SettingsPage() {
     storeSettings,
     isLiveAuthenticated,
     updateCatalogPhone,
+    showFloatingToast,
   } = useAdminStore();
   const { can } = useAdminAuth();
 
@@ -95,9 +96,6 @@ export function SettingsPage() {
   const currentCatalogRaw = storeSettings.whatsappPhone || storeSettings.phone || '';
   const [phoneInput, setPhoneInput] = useState(() => toLocalMaskedPhone(currentCatalogRaw));
   const [savingPhone, setSavingPhone] = useState(false);
-  const [phoneFeedback, setPhoneFeedback] = useState<{ text: string; isError?: boolean } | null>(
-    null
-  );
   const [connectedAttendancePhone, setConnectedAttendancePhone] = useState<string | null>(null);
 
   useEffect(() => {
@@ -136,20 +134,16 @@ export function SettingsPage() {
 
   async function handleSaveCatalogPhone(e: FormEvent) {
     e.preventDefault();
-    setPhoneFeedback(null);
 
     if (!draftCanonical) {
-      setPhoneFeedback({
-        text: 'Informe um número completo com DDD (ex.: (34) 99931-4532).',
-        isError: true,
-      });
+      showFloatingToast('Informe um número completo com DDD (ex.: (34) 99931-4532).', true);
       return;
     }
 
     setSavingPhone(true);
     const res = await updateCatalogPhone(phoneInput);
     setSavingPhone(false);
-    setPhoneFeedback({ text: res.message, isError: !res.ok });
+    showFloatingToast(res.message, !res.ok, { durationMs: 5000 });
   }
 
   const filteredLogs = useMemo(
@@ -236,19 +230,6 @@ export function SettingsPage() {
               )}
             </div>
 
-            {phoneFeedback && (
-              <div
-                role="status"
-                className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
-                  phoneFeedback.isError
-                    ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-red-200'
-                    : 'border-[#16C75B]/40 bg-[#16C75B]/15 text-emerald-200'
-                }`}
-              >
-                {phoneFeedback.text}
-              </div>
-            )}
-
             <div className="space-y-2">
               <label
                 htmlFor="catalog-whatsapp-phone"
@@ -266,7 +247,6 @@ export function SettingsPage() {
                   value={phoneInput}
                   onChange={(e) => {
                     setPhoneInput(formatPhoneInput(e.target.value));
-                    if (phoneFeedback) setPhoneFeedback(null);
                   }}
                   placeholder="(34) 99931-4532"
                   className="w-full rounded-xl border border-[#2C2C2C] bg-[#0D0D0D] py-3 pl-10 pr-4 text-sm font-semibold tabular-nums text-white placeholder-[#666] focus:border-[#FFC800] focus:outline-none disabled:opacity-50"
@@ -296,7 +276,6 @@ export function SettingsPage() {
                     type="button"
                     onClick={() => {
                       setPhoneInput(toLocalMaskedPhone(connectedAttendancePhone));
-                      setPhoneFeedback(null);
                     }}
                     className="rounded-lg bg-[#FFC800] px-3 py-1.5 text-[11px] font-extrabold text-[#080808] transition hover:bg-[#F4B900]"
                   >

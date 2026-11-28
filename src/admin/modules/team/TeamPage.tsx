@@ -64,11 +64,11 @@ export function TeamPage() {
     deleteTeamMember,
     toggleTeamMemberActive,
     resetTeamMemberPassword,
+    showFloatingToast,
   } = useAdminStore();
   const { user, can, permissionMatrix } = useAdminAuth();
 
   const [selectedRoleTab, setSelectedRoleTab] = useState<AdminRole>('manager');
-  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   // Modal Novo Funcionário (com e-mail + senha inicial + função)
   const [modalOpen, setModalOpen] = useState(false);
@@ -118,8 +118,7 @@ export function TeamPage() {
   }
 
   const showFeedback = (text: string, isError = false) => {
-    setFeedback({ text, isError });
-    window.setTimeout(() => setFeedback(null), 5000);
+    showFloatingToast(text, isError, { durationMs: 5000 });
   };
 
   function openNewMemberModal() {
@@ -265,19 +264,6 @@ export function TeamPage() {
 
   return (
     <div className="space-y-5">
-      {feedback && (
-        <div
-          role="status"
-          className={`animate-slide-up rounded-2xl border px-4 py-3 text-xs font-semibold ${
-            feedback.isError
-              ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-red-200'
-              : 'border-[#16C75B]/40 bg-[#16C75B]/15 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
       {/* 4 Perfis de Acesso */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {(['owner', 'manager', 'attendant', 'kitchen'] as AdminRole[]).map((r) => (

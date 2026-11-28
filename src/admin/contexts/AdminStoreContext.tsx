@@ -120,16 +120,26 @@ function playSoftOrderBeep(): void {
   }
 }
 
+export interface AdminFloatingToast {
+  id: number;
+  text: string;
+  isError: boolean;
+  isStoreStatus?: boolean;
+}
+
 interface AdminStoreContextValue {
   mode: DataSourceMode;
   setMode: (mode: DataSourceMode) => void;
   isLiveAuthenticated: boolean;
   isLoadingData: boolean;
   loadError: string | null;
-  liveActionBanner: { text: string; isError?: boolean } | null;
-  clearLiveActionBanner: () => void;
-  storeStatusToast: { isOpen: boolean; id: number } | null;
-  clearStoreStatusToast: () => void;
+  floatingToasts: AdminFloatingToast[];
+  showFloatingToast: (
+    text: string,
+    isError?: boolean,
+    options?: { durationMs?: number; isStoreStatus?: boolean }
+  ) => void;
+  dismissFloatingToast: (id: number) => void;
   lastSyncedAt: string | null;
   connection: SystemConnectionState;
   assistantHealth: AssistantHealthStatus | null;
@@ -305,15 +315,9 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
 
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [liveActionBanner, setLiveActionBanner] = useState<{
-    text: string;
-    isError?: boolean;
-  } | null>(null);
-  const [storeStatusToast, setStoreStatusToast] = useState<{
-    isOpen: boolean;
-    id: number;
-  } | null>(null);
-  const storeStatusTimerRef = useRef<number | null>(null);
+  const [floatingToasts, setFloatingToasts] = useState<AdminFloatingToast[]>([]);
+  const toastTimersRef = useRef<Map<number, number>>(new Map());
+  const toastSeqRef = useRef(0);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [soundAlertsEnabled, setSoundAlertsEnabled] = useState(true);
 
@@ -374,35 +378,68 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
   const [readNotificationIds, setReadNotificationIds] = useState<Set<string>>(() => new Set());
   const [dismissedNotificationIds, setDismissedNotificationIds] = useState<Set<string>>(() => new Set());
 
-  const showLiveBanner = useCallback((text: string, isError = false) => {
-    setLiveActionBanner({ text, isError });
-    window.setTimeout(() => setLiveActionBanner(null), 5000);
+  const dismissFloatingToast = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      window.clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setFloatingToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const clearStoreStatusToast = useCallback(() => {
-    if (storeStatusTimerRef.current) {
-      window.clearTimeout(storeStatusTimerRef.current);
-      storeStatusTimerRef.current = null;
-    }
-    setStoreStatusToast(null);
-  }, []);
+  const showFloatingToast = useCallback(
+    (
+      text: string,
+      isError = false,
+      options?: { durationMs?: number; isStoreStatus?: boolean }
+    ) => {
+      const clean = text.trim();
+      if (!clean) return;
+      const id = ++toastSeqRef.current;
+      const isStoreStatus = Boolean(options?.isStoreStatus);
+      const durationMs = options?.durationMs ?? (isStoreStatus ? 3500 : isError ? 5000 : 4000);
 
-  const showStoreStatusToast = useCallback((isOpen: boolean) => {
-    if (storeStatusTimerRef.current) {
-      window.clearTimeout(storeStatusTimerRef.current);
-    }
-    setStoreStatusToast({ isOpen, id: Date.now() });
-    storeStatusTimerRef.current = window.setTimeout(() => {
-      setStoreStatusToast(null);
-      storeStatusTimerRef.current = null;
-    }, 3500);
-  }, []);
+      setFloatingToasts((prev) => {
+        const filtered = prev.filter((t) => {
+          const shouldReplace =
+            (isStoreStatus && t.isStoreStatus) || t.text === clean;
+          if (shouldReplace) {
+            const oldTimer = toastTimersRef.current.get(t.id);
+            if (oldTimer) {
+              window.clearTimeout(oldTimer);
+              toastTimersRef.current.delete(t.id);
+            }
+          }
+          return !shouldReplace;
+        });
+        const next = [...filtered, { id, text: clean, isError, isStoreStatus }];
+        if (next.length > 3) {
+          const evicted = next.shift();
+          if (evicted) {
+            const oldTimer = toastTimersRef.current.get(evicted.id);
+            if (oldTimer) {
+              window.clearTimeout(oldTimer);
+              toastTimersRef.current.delete(evicted.id);
+            }
+          }
+        }
+        return next;
+      });
+
+      const timer = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setFloatingToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
+  );
 
   useEffect(() => {
+    const timers = toastTimersRef.current;
     return () => {
-      if (storeStatusTimerRef.current) {
-        window.clearTimeout(storeStatusTimerRef.current);
-      }
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
     };
   }, []);
 
@@ -576,18 +613,18 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       }
       void task()
         .then(async () => {
-          showLiveBanner(`✓ ${actionLabel} salvo com sucesso!`);
+          showFloatingToast(`${actionLabel} salvo com sucesso!`, false);
           await refreshAll();
         })
         .catch((err) => {
-          showLiveBanner(
+          showFloatingToast(
             err instanceof Error ? err.message : `Não foi possível concluir "${actionLabel}".`,
             true
           );
         });
-      return { ok: true, message: `Salvando "${actionLabel}"...` };
+      return { ok: true, message: '' };
     },
-    [isLiveAuthenticated, refreshAll, showLiveBanner]
+    [isLiveAuthenticated, refreshAll, showFloatingToast]
   );
 
   // ---------------- Ações operacionais ----------------
@@ -609,7 +646,10 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
           isOpen: nextOpen && prev.withinBusinessHours,
           deliveryOpenNow: nextOpen && Boolean(prev.withinDeliveryHours),
         }));
-        showStoreStatusToast(nextOpen);
+        showFloatingToast(nextOpen ? 'Loja Aberta' : 'Loja Fechada', !nextOpen, {
+          durationMs: 3500,
+          isStoreStatus: true,
+        });
         void adminBackendClient
           .toggleStoreOpen(nextOpen)
           .then(async () => {
@@ -622,15 +662,15 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
               isOpen: prevIsOpen,
               deliveryOpenNow: prevDeliveryOpen,
             }));
-            clearStoreStatusToast();
-            showLiveBanner(
+            setFloatingToasts((prev) => prev.filter((t) => !t.isStoreStatus));
+            showFloatingToast(
               err instanceof Error ? err.message : 'Não foi possível alterar o status da loja.',
               true
             );
           });
         return {
           ok: true,
-          message: nextOpen ? 'Loja Aberta' : 'Loja Fechada',
+          message: '',
         };
       }
 
@@ -641,7 +681,10 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
         manualIsOpen: nextOpen,
         temporaryPauseReason: nextOpen ? '' : (reason?.trim() ?? ''),
       }));
-      showStoreStatusToast(nextOpen);
+      showFloatingToast(nextOpen ? 'Loja Aberta' : 'Loja Fechada', !nextOpen, {
+        durationMs: 3500,
+        isStoreStatus: true,
+      });
       appendAuditLog({
         category: 'store_status',
         action: nextOpen ? 'Loja aberta manualmente' : 'Loja fechada manualmente',
@@ -652,7 +695,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       });
       return {
         ok: true,
-        message: nextOpen ? 'Loja Aberta' : 'Loja Fechada',
+        message: '',
       };
     },
     [
@@ -661,10 +704,8 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       liveStoreSettings.manualIsOpen,
       liveStoreSettings.isOpen,
       liveStoreSettings.deliveryOpenNow,
-      showStoreStatusToast,
-      clearStoreStatusToast,
+      showFloatingToast,
       refreshAll,
-      showLiveBanner,
       demoStore.isOpen,
       appendAuditLog,
     ]
@@ -1339,7 +1380,6 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
 
       try {
         await adminBackendClient.saveTeamMember(member);
-        showLiveBanner(`✓ Acesso de "${member.name.trim()}" criado com sucesso!`);
         await refreshAll();
         return {
           ok: true,
@@ -1355,7 +1395,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [isLiveAuthenticated, refreshAll, showLiveBanner]
+    [isLiveAuthenticated, refreshAll]
   );
 
   const updateTeamMember = useCallback(
@@ -1448,7 +1488,6 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        showLiveBanner(`✓ Dados de "${cleanName}" atualizados com sucesso!`);
         await refreshAll();
         return { ok: true, message: `Dados de "${cleanName}" atualizados com sucesso!` };
       } catch (err) {
@@ -1461,7 +1500,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [mode, demoTeam, liveTeam, user, isLiveAuthenticated, refreshAll, showLiveBanner, appendAuditLog]
+    [mode, demoTeam, liveTeam, user, isLiveAuthenticated, refreshAll, appendAuditLog]
   );
 
   const deleteTeamMember = useCallback(
@@ -1506,7 +1545,6 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
         const target = liveTeam.find((m) => m.id === memberId);
         await adminBackendClient.deleteTeamMember(memberId);
         const label = target?.name ? `"${target.name}"` : 'Funcionário';
-        showLiveBanner(`✓ ${label} excluído com sucesso!`);
         await refreshAll();
         return { ok: true, message: `Acesso de ${label} removido permanentemente.` };
       } catch (err) {
@@ -1519,7 +1557,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [mode, demoTeam, liveTeam, user, isLiveAuthenticated, refreshAll, showLiveBanner, appendAuditLog]
+    [mode, demoTeam, liveTeam, user, isLiveAuthenticated, refreshAll, appendAuditLog]
   );
 
   const toggleTeamMemberActive = useCallback(
@@ -1555,7 +1593,6 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       }
       try {
         await adminBackendClient.resetTeamMemberPassword(memberId, newPassword);
-        showLiveBanner('✓ Senha do funcionário atualizada com sucesso!');
         return { ok: true, message: 'Nova senha salva com sucesso!' };
       } catch (err) {
         return {
@@ -1565,7 +1602,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [isLiveAuthenticated, showLiveBanner]
+    [isLiveAuthenticated]
   );
 
   const updateStoreSettings = useCallback(
@@ -1611,7 +1648,6 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
           phone: normalized,
           whatsappPhone: normalized,
         }));
-        showLiveBanner('✓ Número do WhatsApp do catálogo atualizado com sucesso!');
         await refreshAll();
         return {
           ok: true,
@@ -1628,7 +1664,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [isLiveAuthenticated, refreshAll, showLiveBanner]
+    [isLiveAuthenticated, refreshAll]
   );
 
   const updateStorePix = useCallback(
@@ -1647,7 +1683,6 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
           pixKeyType: res.pixKeyType,
           pixKeyMasked: res.pixKeyMasked,
         }));
-        showLiveBanner('✓ Chave Pix do estabelecimento atualizada com sucesso!');
         await refreshAll();
         return {
           ok: true,
@@ -1664,7 +1699,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [isLiveAuthenticated, refreshAll, showLiveBanner]
+    [isLiveAuthenticated, refreshAll]
   );
 
   const updateAssistantSettings = useCallback(
@@ -1804,10 +1839,9 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       isLiveAuthenticated,
       isLoadingData,
       loadError,
-      liveActionBanner,
-      clearLiveActionBanner: () => setLiveActionBanner(null),
-      storeStatusToast,
-      clearStoreStatusToast,
+      floatingToasts,
+      showFloatingToast,
+      dismissFloatingToast,
       lastSyncedAt,
       connection,
       assistantHealth,
@@ -1871,9 +1905,9 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       isLiveAuthenticated,
       isLoadingData,
       loadError,
-      liveActionBanner,
-      storeStatusToast,
-      clearStoreStatusToast,
+      floatingToasts,
+      showFloatingToast,
+      dismissFloatingToast,
       lastSyncedAt,
       connection,
       assistantHealth,

@@ -62,12 +62,12 @@ const COLUMNS: KitchenColumnConfig[] = [
 ];
 
 export function KitchenPage() {
-  const { mode, setMode, isLiveAuthenticated, orders, updateOrderStatus } = useAdminStore();
+  const { mode, setMode, isLiveAuthenticated, orders, updateOrderStatus, showFloatingToast } =
+    useAdminStore();
   const { can } = useAdminAuth();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -95,11 +95,11 @@ export function KitchenPage() {
     if (order.status === 'pending_confirmation' && col.nextStatus === 'preparing') {
       const first = updateOrderStatus(order.id, 'confirmed', 'Confirmado na cozinha');
       if (!first.ok) {
-        setFeedback({ text: first.message, isError: true });
+        showFloatingToast(first.message, true);
         return;
       }
       const second = updateOrderStatus(order.id, 'preparing', 'Preparo iniciado pela cozinha');
-      setFeedback({ text: second.message, isError: !second.ok });
+      showFloatingToast(second.message, !second.ok);
       return;
     }
 
@@ -109,8 +109,7 @@ export function KitchenPage() {
         : col.nextStatus;
 
     const res = updateOrderStatus(order.id, targetStatus, 'Atualizado pelo painel da cozinha');
-    setFeedback({ text: res.message, isError: !res.ok });
-    window.setTimeout(() => setFeedback(null), 3500);
+    showFloatingToast(res.message, !res.ok, { durationMs: 3500 });
   }
 
   const activeKitchenOrders = useMemo(
@@ -130,19 +129,6 @@ export function KitchenPage() {
 
   return (
     <div className="space-y-4">
-      {feedback && (
-        <div
-          role="status"
-          className={`rounded-2xl border px-4 py-3 text-xs font-semibold ${
-            feedback.isError
-              ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-red-200'
-              : 'border-[#16C75B]/40 bg-[#16C75B]/15 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
       {mode === 'live' && !isLiveAuthenticated && (
         <AdminIntegrationBanner
           isDemo={false}

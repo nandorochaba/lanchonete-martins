@@ -51,6 +51,7 @@ export function DashboardPage() {
     storeSettings,
     toggleStoreOpen,
     refreshAll,
+    showFloatingToast,
   } = useAdminStore();
   const { can } = useAdminAuth();
   const navigate = useNavigate();
@@ -58,11 +59,9 @@ export function DashboardPage() {
   const [chartRange, setChartRange] = useState<ChartRange>(7);
   const [storeConfirmOpen, setStoreConfirmOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null);
-  const [toastBanner, setToastBanner] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const showFeedback = (text: string, isError = false) => {
-    setToastBanner({ text, isError });
-    window.setTimeout(() => setToastBanner(null), 4000);
+    showFloatingToast(text, isError);
   };
 
   // Indicadores calculados a partir dos dados ativos do modo selecionado (zero números hardcoded em Live!)
@@ -175,19 +174,6 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-5">
-      {toastBanner && (
-        <div
-          role="status"
-          className={`animate-slide-up rounded-2xl border px-4 py-3 text-xs font-semibold ${
-            toastBanner.isError
-              ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-red-200'
-              : 'border-[#16C75B]/40 bg-[#16C75B]/15 text-emerald-200'
-          }`}
-        >
-          {toastBanner.text}
-        </div>
-      )}
-
       {mode === 'live' && !isLiveAuthenticated && (
         <AdminIntegrationBanner
           isDemo={false}

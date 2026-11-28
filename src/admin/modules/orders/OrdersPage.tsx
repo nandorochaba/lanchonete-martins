@@ -72,6 +72,7 @@ export function OrdersPage() {
     setSoundAlertsEnabled,
     createManualOrder,
     simulateIncomingOrder,
+    showFloatingToast,
   } = useAdminStore();
   const { can } = useAdminAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -82,7 +83,6 @@ export function OrdersPage() {
   const [periodFilter, setPeriodFilter] = useState<'today' | '7d' | '30d' | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   // Modal de Novo Pedido Manual
   const [newOrderOpen, setNewOrderOpen] = useState(false);
@@ -98,8 +98,7 @@ export function OrdersPage() {
   }, [searchParams, setSearchParams]);
 
   const showFeedback = (text: string, isError = false) => {
-    setFeedback({ text, isError });
-    window.setTimeout(() => setFeedback(null), 4000);
+    showFloatingToast(text, isError);
   };
 
   const filteredOrders = useMemo(() => {
@@ -180,19 +179,6 @@ export function OrdersPage() {
 
   return (
     <div className="space-y-5">
-      {feedback && (
-        <div
-          role="status"
-          className={`animate-slide-up rounded-2xl border px-4 py-3 text-xs font-semibold ${
-            feedback.isError
-              ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-red-200'
-              : 'border-[#16C75B]/40 bg-[#16C75B]/15 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
       {mode === 'live' && !isLiveAuthenticated && (
         <AdminIntegrationBanner
           isDemo={false}

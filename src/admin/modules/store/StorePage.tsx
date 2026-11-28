@@ -33,6 +33,7 @@ export function StorePage() {
     toggleStoreOpen,
     updateStoreSettings,
     updateStorePix,
+    showFloatingToast,
   } = useAdminStore();
   const { can } = useAdminAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -58,9 +59,7 @@ export function StorePage() {
   const [pixKeyInput, setPixKeyInput] = useState('');
   const [showPixKey, setShowPixKey] = useState(false);
   const [savingPix, setSavingPix] = useState(false);
-  const [pixFeedback, setPixFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
     const aba = searchParams.get('aba');
@@ -85,15 +84,14 @@ export function StorePage() {
 
   async function handleSavePixKey(e: FormEvent) {
     e.preventDefault();
-    setPixFeedback(null);
     if (!pixKeyInput.trim()) {
-      setPixFeedback({ text: 'Digite a chave Pix que deseja cadastrar.', isError: true });
+      showFloatingToast('Digite a chave Pix que deseja cadastrar.', true);
       return;
     }
     setSavingPix(true);
     const res = await updateStorePix(pixTypeInput, pixKeyInput);
     setSavingPix(false);
-    setPixFeedback({ text: res.message, isError: !res.ok });
+    showFloatingToast(res.message, !res.ok, { durationMs: 5000 });
     if (res.ok) {
       setPixKeyInput('');
       setShowPixKey(false);
@@ -121,8 +119,7 @@ export function StorePage() {
   }
 
   const showFeedback = (text: string, isError = false) => {
-    setFeedback({ text, isError });
-    window.setTimeout(() => setFeedback(null), 4000);
+    showFloatingToast(text, isError, { durationMs: text.length > 90 ? 6000 : 4000 });
   };
 
   function handleSave() {
@@ -190,19 +187,6 @@ export function StorePage() {
 
   return (
     <div className="space-y-5">
-      {feedback && (
-        <div
-          role="status"
-          className={`rounded-2xl border px-4 py-3 text-xs font-semibold ${
-            feedback.isError
-              ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-red-200'
-              : 'border-[#16C75B]/40 bg-[#16C75B]/15 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
       {mode === 'live' && !isLiveAuthenticated && (
         <AdminIntegrationBanner
           isDemo={false}
@@ -777,19 +761,6 @@ export function StorePage() {
               )}
             </div>
 
-            {pixFeedback && (
-              <div
-                role="status"
-                className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
-                  pixFeedback.isError
-                    ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-red-200'
-                    : 'border-[#16C75B]/40 bg-[#16C75B]/15 text-emerald-200'
-                }`}
-              >
-                {pixFeedback.text}
-              </div>
-            )}
-
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
               <div className="sm:col-span-4">
                 <label
@@ -805,7 +776,6 @@ export function StorePage() {
                   onChange={(e) => {
                     setPixTypeInput(e.target.value);
                     setPixKeyInput('');
-                    if (pixFeedback) setPixFeedback(null);
                   }}
                   className="w-full rounded-xl border border-[#2C2C2C] bg-[#0D0D0D] px-3 py-2.5 text-sm font-semibold text-white focus:border-[#FFC800] focus:outline-none disabled:opacity-50"
                 >
@@ -837,7 +807,6 @@ export function StorePage() {
                           ? formatPhoneInput(e.target.value)
                           : e.target.value;
                       setPixKeyInput(val);
-                      if (pixFeedback) setPixFeedback(null);
                     }}
                     placeholder={
                       pixTypeInput === 'Celular'

@@ -35,13 +35,13 @@ export function CatalogPage() {
     saveProduct,
     toggleProductAvailability,
     deleteProduct,
+    showFloatingToast,
   } = useAdminStore();
   const { can } = useAdminAuth();
 
   const [tab, setTab] = useState<'products' | 'categories' | 'variants'>('products');
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   // Modal de Produto
   const [prodModalOpen, setProdModalOpen] = useState(false);
@@ -73,8 +73,7 @@ export function CatalogPage() {
   } | null>(null);
 
   const showFeedback = (text: string, isError = false) => {
-    setFeedback({ text, isError });
-    window.setTimeout(() => setFeedback(null), 4000);
+    showFloatingToast(text, isError);
   };
 
   const categoryMap = useMemo(
@@ -224,19 +223,6 @@ export function CatalogPage() {
 
   return (
     <div className="space-y-5">
-      {feedback && (
-        <div
-          role="status"
-          className={`rounded-2xl border px-4 py-3 text-xs font-semibold ${
-            feedback.isError
-              ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-red-200'
-              : 'border-[#16C75B]/40 bg-[#16C75B]/15 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
       {mode === 'live' && !isLiveAuthenticated && (
         <AdminIntegrationBanner
           isDemo={false}
