@@ -201,6 +201,21 @@ export interface WhatsAppConversation {
 
 export type WhatsAppChannelKey = 'attendance' | 'kitchen';
 
+export type KitchenDispatchMode = 'group' | 'dual_whatsapp';
+
+export interface WhatsAppGroupItem {
+  jid: string;
+  name: string;
+  participantsCount: number;
+}
+
+export interface KitchenDispatchConfig {
+  mode: KitchenDispatchMode;
+  groupJid: string | null;
+  groupName: string | null;
+  kitchenPhone: string | null;
+}
+
 export interface WhatsAppInstanceStatus {
   channel: WhatsAppChannelKey;
   instanceName: string;

@@ -14,6 +14,8 @@ import type {
   FinancialTransaction,
   InventoryItem,
   InventoryMovement,
+  KitchenDispatchConfig,
+  KitchenDispatchMode,
   ManualOrderDraft,
   OrderStatus,
   ProductRecipe,
@@ -21,6 +23,7 @@ import type {
   StockMovementType,
   WhatsAppChannelKey,
   WhatsAppConversation,
+  WhatsAppGroupItem,
   WhatsAppInstanceStatus,
   WhatsAppQrPayload,
 } from '../types';
@@ -180,11 +183,46 @@ export const adminBackendClient = {
       body: { conversation_id: conversationId, body },
     });
   },
-  getWhatsAppInstances() {
+  getWhatsAppInstances(mode?: KitchenDispatchMode) {
+    const query = mode ? `?mode=${encodeURIComponent(mode)}` : '';
     return adminRequest<{
       ok: boolean;
       instances: { attendance: WhatsAppInstanceStatus; kitchen: WhatsAppInstanceStatus };
-    }>('/whatsapp/instances', { method: 'GET' });
+      kitchen_config?: KitchenDispatchConfig;
+    }>(`/whatsapp/instances${query}`, { method: 'GET' });
+  },
+  getWhatsAppGroups() {
+    return adminRequest<{
+      ok: boolean;
+      connected: boolean;
+      groups: WhatsAppGroupItem[];
+      message?: string;
+      error?: string;
+    }>('/whatsapp/groups', { method: 'GET', timeoutMs: 20_000 });
+  },
+  saveKitchenGroup(payload: {
+    mode: KitchenDispatchMode;
+    groupJid?: string | null;
+    groupName?: string | null;
+  }) {
+    return adminRequest<{
+      ok: boolean;
+      kitchen_config: KitchenDispatchConfig;
+    }>('/whatsapp/kitchen-group', {
+      method: 'PUT',
+      body: payload,
+    });
+  },
+  testKitchenGroup(groupJid?: string) {
+    return adminRequest<{
+      ok: boolean;
+      provider_message_id?: string | null;
+      error?: string;
+    }>('/whatsapp/kitchen-group/test', {
+      method: 'POST',
+      body: groupJid ? { groupJid } : {},
+      timeoutMs: 20_000,
+    });
   },
   connectWhatsAppInstance(channel: WhatsAppChannelKey) {
     return adminRequest<WhatsAppQrPayload>(`/whatsapp/instances/${channel}/connect`, {
