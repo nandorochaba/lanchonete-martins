@@ -38,4 +38,4 @@ export function getKitchenDispatchMode(): KitchenDispatchMode {
 }
 
 export const KITCHEN_DISPATCH_MODE: KitchenDispatchMode = getKitchenDispatchMode();
-export const IS_KITCHEN_GROUP_MODE = KITCHEN_DISPATCH_MODE === 'group';
+export const IS_KITCHEN_GROUP_MODE = KITCHEN_DISPATCH_MODE === 'dual_whatsapp';
