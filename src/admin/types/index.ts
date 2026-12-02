@@ -213,6 +213,7 @@ export interface KitchenDispatchConfig {
   mode: KitchenDispatchMode;
   groupJid: string | null;
   groupName: string | null;
+  inviteUrl?: string | null;
   kitchenPhone: string | null;
 }
 

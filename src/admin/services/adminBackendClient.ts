@@ -213,6 +213,30 @@ export const adminBackendClient = {
       body: payload,
     });
   },
+  createKitchenGroup(payload: { groupName: string; participantPhone: string }) {
+    return adminRequest<{
+      ok: boolean;
+      groupJid: string;
+      groupName: string;
+      inviteUrl?: string | null;
+      kitchen_config: KitchenDispatchConfig;
+    }>('/whatsapp/kitchen-group/create', {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 25_000,
+    });
+  },
+  getKitchenGroupInviteLink() {
+    return adminRequest<{
+      ok: boolean;
+      inviteUrl: string;
+      kitchen_config: KitchenDispatchConfig;
+    }>('/whatsapp/kitchen-group/invite-link', {
+      method: 'POST',
+      body: {},
+      timeoutMs: 18_000,
+    });
+  },
   testKitchenGroup(groupJid?: string) {
     return adminRequest<{
       ok: boolean;

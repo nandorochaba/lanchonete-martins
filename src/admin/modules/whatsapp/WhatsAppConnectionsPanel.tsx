@@ -5,8 +5,11 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  ExternalLink,
+  Link2,
   Loader2,
   MessageCircle,
+  PlusCircle,
   PowerOff,
   QrCode,
   RefreshCw,
@@ -39,6 +42,8 @@ import type {
 } from '../../types';
 import { formatPhoneBR, formatTimeBR } from '../../utils/datetime';
 
+const DEFAULT_KITCHEN_GROUP_NAME = 'Pedidos dos Clientes';
+
 function sanitizeOwnerWhatsAppError(raw: string | null): string | null {
   if (!raw) return null;
   const lower = raw.toLowerCase();
@@ -64,6 +69,31 @@ function sanitizeOwnerWhatsAppError(raw: string | null): string | null {
     return 'Não foi possível comunicar com o serviço de WhatsApp agora. Tente atualizar em instantes.';
   }
   return raw;
+}
+
+function formatBrPhoneInput(raw: string): string {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('55') && digits.length >= 12) {
+    digits = digits.slice(2);
+  }
+  digits = digits.slice(0, 11);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+}
+
+function phonesMatchLoose(a: string | null | undefined, b: string | null | undefined): boolean {
+  let da = String(a ?? '').replace(/\D/g, '');
+  let db = String(b ?? '').replace(/\D/g, '');
+  if (!da || !db) return false;
+  if (da.length >= 12 && da.startsWith('55')) da = da.slice(2);
+  if (db.length >= 12 && db.startsWith('55')) db = db.slice(2);
+  if (da === db) return true;
+  if ((da.length === 10 || da.length === 11) && (db.length === 10 || db.length === 11)) {
+    return da.slice(0, 2) === db.slice(0, 2) && da.slice(-8) === db.slice(-8);
+  }
+  return false;
 }
 
 interface ChannelCardMeta {
@@ -100,11 +130,10 @@ const CHANNEL_CARDS: ChannelCardMeta[] = [
 ];
 
 const VISIBLE_CHANNEL_CARDS = IS_KITCHEN_GROUP_MODE ? [CHANNEL_CARDS[0]] : CHANNEL_CARDS;
-const GROUP_JID_REGEX = /^[0-9-]{8,30}@g\.us$/i;
 
 export function WhatsAppConnectionsPanel() {
   const { isLiveAuthenticated, showFloatingToast } = useAdminStore();
-  const { can } = useAdminAuth();
+  const { user, can } = useAdminAuth();
 
   const canManage = can('store', 'edit') || can('assistant', 'edit');
 
@@ -120,23 +149,26 @@ export function WhatsAppConnectionsPanel() {
   >({});
   const [confirmDisconnect, setConfirmDisconnect] = useState<WhatsAppChannelKey | null>(null);
 
-  // Estado do Grupo da Cozinha (usado quando KITCHEN_DISPATCH_MODE === 'group')
+  // Estado de criação / vínculo do Grupo da Cozinha (modo 'group')
+  const [groupNameInput, setGroupNameInput] = useState(DEFAULT_KITCHEN_GROUP_NAME);
+  const [participantPhoneInput, setParticipantPhoneInput] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [loadingInviteLink, setLoadingInviteLink] = useState(false);
+  const [testingGroup, setTestingGroup] = useState(false);
+  const [savingGroup, setSavingGroup] = useState(false);
+  const [confirmUnlinkGroup, setConfirmUnlinkGroup] = useState(false);
+
+  // Seletor opcional recolhível ("Já tenho um grupo criado")
+  const [showExistingPicker, setShowExistingPicker] = useState(false);
   const [groups, setGroups] = useState<WhatsAppGroupItem[]>([]);
   const [groupsLoaded, setGroupsLoaded] = useState(false);
   const [loadingGroups, setLoadingGroups] = useState(false);
   const [groupSearch, setGroupSearch] = useState('');
-  const [selectedGroupJid, setSelectedGroupJid] = useState('');
-  const [selectedGroupName, setSelectedGroupName] = useState('');
-  const [showManualGroupInput, setShowManualGroupInput] = useState(false);
-  const [manualGroupJid, setManualGroupJid] = useState('');
-  const [manualGroupName, setManualGroupName] = useState('');
-  const [savingGroup, setSavingGroup] = useState(false);
-  const [testingGroup, setTestingGroup] = useState(false);
-  const [confirmUnlinkGroup, setConfirmUnlinkGroup] = useState(false);
+  const [selectedExistingJid, setSelectedExistingJid] = useState('');
+  const [selectedExistingName, setSelectedExistingName] = useState('');
 
   const hasSyncedModeRef = useRef(false);
-  const autoFetchedGroupsRef = useRef(false);
-  const hasInitializedGroupSelectionRef = useRef(false);
+  const hasPrefilledPhoneRef = useRef(false);
 
   const showFeedback = useCallback(
     (text: string, isError = false) => {
@@ -144,6 +176,24 @@ export function WhatsAppConnectionsPanel() {
     },
     [showFloatingToast]
   );
+
+  // Preenche sugestão de 1º participante com o telefone da proprietária (se diferente do WhatsApp de Atendimento)
+  useEffect(() => {
+    if (!IS_KITCHEN_GROUP_MODE || hasPrefilledPhoneRef.current) return;
+    if (!user?.phone) return;
+    const attendancePhone = liveConnections?.attendance?.connectedPhone;
+    if (attendancePhone && phonesMatchLoose(user.phone, attendancePhone)) return;
+    hasPrefilledPhoneRef.current = true;
+    setParticipantPhoneInput(formatBrPhoneInput(user.phone));
+  }, [user?.phone, liveConnections?.attendance?.connectedPhone]);
+
+  // Se o WhatsApp de Atendimento conectar com o mesmo número pré-preenchido, limpa para evitar erro de auto-adição
+  useEffect(() => {
+    const attendancePhone = liveConnections?.attendance?.connectedPhone;
+    if (attendancePhone && participantPhoneInput && phonesMatchLoose(participantPhoneInput, attendancePhone)) {
+      setParticipantPhoneInput('');
+    }
+  }, [liveConnections?.attendance?.connectedPhone, participantPhoneInput]);
 
   const refreshConnections = useCallback(
     async (silent = false) => {
@@ -155,11 +205,6 @@ export function WhatsAppConnectionsPanel() {
           setLiveConnections(res.instances);
           if (res.kitchen_config) {
             setKitchenConfig(res.kitchen_config);
-            if (!hasInitializedGroupSelectionRef.current) {
-              hasInitializedGroupSelectionRef.current = true;
-              setSelectedGroupJid(res.kitchen_config.groupJid ?? '');
-              setSelectedGroupName(res.kitchen_config.groupName ?? '');
-            }
             if (
               canManage &&
               res.kitchen_config.mode !== KITCHEN_DISPATCH_MODE &&
@@ -208,7 +253,7 @@ export function WhatsAppConnectionsPanel() {
     [isLiveAuthenticated, canManage, showFeedback]
   );
 
-  const loadWhatsAppGroups = useCallback(
+  const loadExistingGroups = useCallback(
     async (silent = false) => {
       if (!isLiveAuthenticated || !IS_KITCHEN_GROUP_MODE) return;
       setLoadingGroups(true);
@@ -217,20 +262,12 @@ export function WhatsAppConnectionsPanel() {
         if (res.ok) {
           setGroups(Array.isArray(res.groups) ? res.groups : []);
           setGroupsLoaded(true);
-          if (!silent) {
-            if (!res.connected) {
-              showFeedback(
-                res.message ||
-                  'Conecte o WhatsApp de Atendimento primeiro para carregar seus grupos.',
-                true
-              );
-            } else if (res.groups.length === 0) {
-              showFeedback(
-                'Nenhum grupo encontrado neste WhatsApp. Crie o grupo no celular e tente novamente.'
-              );
-            } else {
-              showFeedback(`${res.groups.length} grupo(s) carregado(s) do WhatsApp.`);
-            }
+          if (!silent && !res.connected) {
+            showFeedback(
+              res.message ||
+                'Conecte o WhatsApp de Atendimento ao lado primeiro para listar seus grupos.',
+              true
+            );
           }
         }
       } catch (err) {
@@ -264,17 +301,6 @@ export function WhatsAppConnectionsPanel() {
     liveConnections?.attendance?.connected && liveConnections?.attendance?.loggedIn
   );
 
-  // Quando o WhatsApp de Atendimento estiver conectado no modo Grupo, carrega os grupos automaticamente 1x
-  useEffect(() => {
-    if (!IS_KITCHEN_GROUP_MODE || !isLiveAuthenticated) return;
-    if (isAttendanceConnected && !autoFetchedGroupsRef.current) {
-      autoFetchedGroupsRef.current = true;
-      void loadWhatsAppGroups(true);
-    } else if (!isAttendanceConnected) {
-      autoFetchedGroupsRef.current = false;
-    }
-  }, [isLiveAuthenticated, isAttendanceConnected, loadWhatsAppGroups]);
-
   // Verifica automaticamente a cada 4 segundos enquanto houver QR Code aberto
   const hasPendingAttendanceQr = Boolean(
     qrByChannel.attendance && !(qrByChannel.attendance.connected && qrByChannel.attendance.loggedIn)
@@ -306,9 +332,6 @@ export function WhatsAppConnectionsPanel() {
               showFeedback(
                 `WhatsApp de ${ch === 'attendance' ? 'Atendimento' : 'Cozinha'} conectado com sucesso!`
               );
-              if (ch === 'attendance' && IS_KITCHEN_GROUP_MODE) {
-                autoFetchedGroupsRef.current = false;
-              }
               void refreshConnections(true);
             } else if (res.qrBase64 || res.qrCode) {
               setQrByChannel((prev) => ({ ...prev, [ch]: res }));
@@ -387,7 +410,7 @@ export function WhatsAppConnectionsPanel() {
       if (channel === 'attendance' && IS_KITCHEN_GROUP_MODE) {
         setGroups([]);
         setGroupsLoaded(false);
-        autoFetchedGroupsRef.current = false;
+        setShowExistingPicker(false);
       }
       showFeedback(
         `WhatsApp de ${channelLabel} desconectado. Clique em "Conectar via QR Code" para vincular um novo celular.`
@@ -404,73 +427,104 @@ export function WhatsAppConnectionsPanel() {
     }
   }
 
-  const effectiveDraftJid = useMemo(() => {
-    if (showManualGroupInput && manualGroupJid.trim()) {
-      return manualGroupJid.trim().toLowerCase();
-    }
-    return selectedGroupJid.trim().toLowerCase();
-  }, [showManualGroupInput, manualGroupJid, selectedGroupJid]);
-
-  const effectiveDraftName = useMemo(() => {
-    if (showManualGroupInput && manualGroupJid.trim()) {
-      return manualGroupName.trim() || 'Grupo da Cozinha';
-    }
-    return selectedGroupName.trim() || 'Grupo da Cozinha';
-  }, [showManualGroupInput, manualGroupJid, manualGroupName, selectedGroupName]);
-
-  const hasUnsavedGroupSelection = Boolean(
-    effectiveDraftJid &&
-      (effectiveDraftJid !== (kitchenConfig?.groupJid ?? '') ||
-        (effectiveDraftName && effectiveDraftName !== (kitchenConfig?.groupName ?? '')))
-  );
-
-  const filteredGroups = useMemo(() => {
-    const q = groupSearch.trim().toLowerCase();
-    if (!q) return groups;
-    return groups.filter(
-      (g) => g.name.toLowerCase().includes(q) || g.jid.toLowerCase().includes(q)
-    );
-  }, [groups, groupSearch]);
-
-  async function handleSaveKitchenGroup() {
+  async function handleCreateKitchenGroup() {
     if (!isLiveAuthenticated) {
-      showFeedback('Entre com sua conta da lanchonete para salvar o grupo da cozinha.', true);
+      showFeedback('Entre com sua conta da lanchonete para criar o grupo da cozinha.', true);
       return;
     }
-    if (!effectiveDraftJid || !GROUP_JID_REGEX.test(effectiveDraftJid)) {
+    if (!isAttendanceConnected) {
+      showFeedback('Conecte o WhatsApp de Atendimento ao lado primeiro para criar o grupo.', true);
+      return;
+    }
+    const cleanName = groupNameInput.trim() || DEFAULT_KITCHEN_GROUP_NAME;
+    const digits = participantPhoneInput.replace(/\D/g, '');
+    if (digits.length < 10) {
       showFeedback(
-        'Selecione um grupo da lista ou informe um ID válido terminado em @g.us.',
+        'Informe um WhatsApp com DDD (ex.: seu celular ou de alguém da cozinha) para iniciar o grupo.',
         true
       );
       return;
     }
 
-    setSavingGroup(true);
+    setCreatingGroup(true);
     try {
-      const res = await adminBackendClient.saveKitchenGroup({
-        mode: 'group',
-        groupJid: effectiveDraftJid,
-        groupName: effectiveDraftName,
+      const res = await adminBackendClient.createKitchenGroup({
+        groupName: cleanName,
+        participantPhone: participantPhoneInput,
       });
       if (res.ok && res.kitchen_config) {
         setKitchenConfig(res.kitchen_config);
-        setSelectedGroupJid(res.kitchen_config.groupJid ?? '');
-        setSelectedGroupName(res.kitchen_config.groupName ?? '');
-        setShowManualGroupInput(false);
-        setManualGroupJid('');
-        setManualGroupName('');
+        setShowExistingPicker(false);
+        setSelectedExistingJid('');
+        setSelectedExistingName('');
         showFeedback(
-          `Grupo "${res.kitchen_config.groupName || 'Grupo da Cozinha'}" salvo! Novos pedidos confirmados serão enviados para lá.`
+          `Grupo "${res.kitchen_config.groupName || cleanName}" criado e vinculado com sucesso!`
         );
       }
     } catch (err) {
       showFeedback(
         sanitizeOwnerWhatsAppError(err instanceof Error ? err.message : null) ||
-          'Não foi possível salvar o grupo da cozinha agora. Tente novamente.',
+          'Não foi possível criar o grupo da cozinha agora. Tente novamente.',
+        true
+      );
+    } finally {
+      setCreatingGroup(false);
+    }
+  }
+
+  async function handleLinkExistingGroup() {
+    if (!isLiveAuthenticated || !selectedExistingJid) return;
+    setSavingGroup(true);
+    try {
+      const res = await adminBackendClient.saveKitchenGroup({
+        mode: 'group',
+        groupJid: selectedExistingJid,
+        groupName: selectedExistingName || DEFAULT_KITCHEN_GROUP_NAME,
+      });
+      if (res.ok && res.kitchen_config) {
+        setKitchenConfig(res.kitchen_config);
+        setShowExistingPicker(false);
+        setSelectedExistingJid('');
+        setSelectedExistingName('');
+        showFeedback(
+          `Grupo "${res.kitchen_config.groupName || DEFAULT_KITCHEN_GROUP_NAME}" vinculado com sucesso!`
+        );
+      }
+    } catch (err) {
+      showFeedback(
+        sanitizeOwnerWhatsAppError(err instanceof Error ? err.message : null) ||
+          'Não foi possível vincular o grupo agora. Tente novamente.',
         true
       );
     } finally {
       setSavingGroup(false);
+    }
+  }
+
+  async function handleFetchInviteLink() {
+    if (!isLiveAuthenticated) return;
+    if (!isAttendanceConnected) {
+      showFeedback('Conecte o WhatsApp de Atendimento para gerar o link de convite.', true);
+      return;
+    }
+    setLoadingInviteLink(true);
+    try {
+      const res = await adminBackendClient.getKitchenGroupInviteLink();
+      if (res.ok && res.kitchen_config) {
+        setKitchenConfig(res.kitchen_config);
+        if (res.inviteUrl) {
+          void navigator.clipboard?.writeText(res.inviteUrl);
+          showFeedback('Link de convite gerado e copiado!');
+        }
+      }
+    } catch (err) {
+      showFeedback(
+        sanitizeOwnerWhatsAppError(err instanceof Error ? err.message : null) ||
+          'Não foi possível gerar o link de convite agora.',
+        true
+      );
+    } finally {
+      setLoadingInviteLink(false);
     }
   }
 
@@ -480,7 +534,7 @@ export function WhatsAppConnectionsPanel() {
       return;
     }
     if (!kitchenConfig?.groupJid) {
-      showFeedback('Selecione e salve um grupo da cozinha antes de enviar o teste.', true);
+      showFeedback('Crie ou vincule o grupo da cozinha antes de testar o envio.', true);
       return;
     }
     if (!isAttendanceConnected) {
@@ -493,7 +547,7 @@ export function WhatsAppConnectionsPanel() {
       const res = await adminBackendClient.testKitchenGroup(kitchenConfig.groupJid);
       if (res.ok) {
         showFeedback(
-          `Mensagem de teste enviada para "${kitchenConfig.groupName || 'Grupo da Cozinha'}"!`
+          `Mensagem de teste enviada para "${kitchenConfig.groupName || DEFAULT_KITCHEN_GROUP_NAME}"!`
         );
       } else {
         showFeedback(
@@ -524,10 +578,8 @@ export function WhatsAppConnectionsPanel() {
       });
       if (res.ok && res.kitchen_config) {
         setKitchenConfig(res.kitchen_config);
-        setSelectedGroupJid('');
-        setSelectedGroupName('');
-        setManualGroupJid('');
-        setManualGroupName('');
+        setSelectedExistingJid('');
+        setSelectedExistingName('');
         showFeedback('Vínculo com o grupo da cozinha removido.');
       }
     } catch (err) {
@@ -540,6 +592,14 @@ export function WhatsAppConnectionsPanel() {
       setSavingGroup(false);
     }
   }
+
+  const filteredGroups = useMemo(() => {
+    const q = groupSearch.trim().toLowerCase();
+    if (!q) return groups;
+    return groups.filter(
+      (g) => g.name.toLowerCase().includes(q) || g.jid.toLowerCase().includes(q)
+    );
+  }, [groups, groupSearch]);
 
   const isInitialLoading = isLiveAuthenticated && liveConnections === null;
   const hasSavedGroup = Boolean(kitchenConfig?.groupJid);
@@ -569,7 +629,7 @@ export function WhatsAppConnectionsPanel() {
           <h2 className="font-display text-lg font-extrabold text-white">Conexões do WhatsApp</h2>
           <p className="text-xs text-[#9C9C9C]">
             {IS_KITCHEN_GROUP_MODE
-              ? 'Conecte o WhatsApp de Atendimento e escolha o grupo da equipe onde os pedidos confirmados serão enviados.'
+              ? 'Conecte o WhatsApp de Atendimento e crie o grupo da cozinha para receber os pedidos confirmados.'
               : 'Conecte cada celular usando o QR Code abaixo. Cada aparelho funciona de forma independente.'}
           </p>
         </div>
@@ -795,7 +855,7 @@ export function WhatsAppConnectionsPanel() {
           );
         })}
 
-        {/* Cartão 2 no modo Grupo da Cozinha (1 instância) */}
+        {/* Cartão 2 no modo Grupo da Cozinha (1 instância — Criar Grupo da Cozinha) */}
         {IS_KITCHEN_GROUP_MODE && (
           <section className="flex flex-col justify-between rounded-3xl border border-[#16C75B]/30 bg-[#161616] p-6 shadow-lg shadow-black/25">
             <div className="space-y-5">
@@ -845,15 +905,17 @@ export function WhatsAppConnectionsPanel() {
                 </span>
               </div>
 
-              {/* Resumo do grupo vinculado */}
+              {/* Resumo do grupo */}
               <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#242424] bg-[#111111] p-4 sm:grid-cols-2">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-medium text-[#8E8E8E]">Grupo selecionado</p>
+                  <p className="text-[11px] font-medium text-[#8E8E8E]">
+                    {hasSavedGroup ? 'Grupo ativo' : 'Grupo da cozinha'}
+                  </p>
                   <p className="mt-1 truncate text-sm font-bold text-white">
                     {isInitialLoading
                       ? 'Verificando...'
                       : kitchenConfig?.groupName ||
-                        (kitchenConfig?.groupJid ? 'Grupo configurado' : 'Nenhum grupo vinculado')}
+                        (kitchenConfig?.groupJid ? DEFAULT_KITCHEN_GROUP_NAME : 'Nenhum grupo criado')}
                   </p>
                 </div>
                 <div>
@@ -864,143 +926,230 @@ export function WhatsAppConnectionsPanel() {
                 </div>
               </div>
 
-              {/* Corpo condicional conforme conexão do WhatsApp de Atendimento */}
-              {!isAttendanceConnected && !isInitialLoading ? (
-                <div className="space-y-2.5 rounded-2xl border border-[#242424] bg-[#111111] p-4 text-xs leading-relaxed text-[#CFCFCF]">
-                  <p className="font-semibold text-white">
-                    Conecte o WhatsApp de Atendimento ao lado primeiro
-                  </p>
-                  <p className="text-[#A5A5A5]">
-                    Assim que o celular do atendimento estiver conectado, os grupos aparecerão aqui
-                    automaticamente para você escolher o grupo da cozinha.
-                  </p>
-                  <p className="inline-flex items-center gap-1.5 text-[11px] text-[#22E06B]">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />A IA nunca responde mensagens
-                    enviadas dentro de grupos — ela apenas dispara as comandas confirmadas.
-                  </p>
-                </div>
-              ) : isAttendanceConnected ? (
+              {/* Estado 1: Nenhum grupo vinculado -> Formulário direto para criar grupo */}
+              {!hasSavedGroup && !isInitialLoading && canManage && (
                 <div className="space-y-3">
-                  {groups.length > 5 && (
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7A7A7A]" />
-                      <input
-                        type="text"
-                        value={groupSearch}
-                        onChange={(e) => setGroupSearch(e.target.value)}
-                        placeholder="Buscar grupo pelo nome..."
-                        className="w-full rounded-xl border border-[#2A2A2A] bg-[#0D0D0D] py-2 pl-9 pr-3 text-xs text-white placeholder-[#666] focus:border-[#16C75B] focus:outline-none"
-                      />
-                    </div>
-                  )}
-
-                  {loadingGroups ? (
-                    <div className="flex items-center justify-center gap-2 rounded-2xl border border-[#242424] bg-[#111111] py-7 text-xs text-[#A5A5A5]">
-                      <Loader2 className="h-4 w-4 animate-spin text-[#16C75B]" />
-                      Carregando grupos do WhatsApp...
-                    </div>
-                  ) : filteredGroups.length > 0 ? (
-                    <div className="max-h-52 space-y-2 overflow-y-auto overscroll-contain pr-1">
-                      {filteredGroups.map((g) => {
-                        const isSelected = effectiveDraftJid === g.jid;
-                        const isSaved = kitchenConfig?.groupJid === g.jid;
-                        return (
-                          <button
-                            key={g.jid}
-                            type="button"
-                            disabled={!canManage}
-                            onClick={() => {
-                              setSelectedGroupJid(g.jid);
-                              setSelectedGroupName(g.name);
-                              setShowManualGroupInput(false);
-                            }}
-                            className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
-                              isSelected
-                                ? 'border-[#16C75B] bg-[#16C75B]/15 text-white'
-                                : 'border-[#242424] bg-[#111111] text-[#D4D4D4] hover:border-[#3A3A3A] hover:bg-[#191919]'
-                            }`}
-                          >
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-bold text-white">{g.name}</p>
-                              <p className="mt-0.5 text-[11px] text-[#8E8E8E]">
-                                {g.participantsCount > 0
-                                  ? `${g.participantsCount} participante${g.participantsCount === 1 ? '' : 's'}`
-                                  : 'Grupo WhatsApp'}
-                              </p>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              {isSaved && (
-                                <span className="rounded-full bg-[#16C75B]/20 px-2 py-0.5 text-[10px] font-bold text-[#22E06B]">
-                                  Atual
-                                </span>
-                              )}
-                              {isSelected && (
-                                <CheckCircle2 className="h-4 w-4 text-[#22E06B]" />
-                              )}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : groupsLoaded ? (
-                    <div className="rounded-2xl border border-[#242424] bg-[#111111] p-4 text-xs text-[#A5A5A5]">
-                      {groupSearch.trim()
-                        ? 'Nenhum grupo encontrado com esse nome.'
-                        : 'Nenhum grupo encontrado neste WhatsApp. Crie o grupo no celular (ex: Cozinha Martins) e clique em "Carregar grupos".'}
-                    </div>
-                  ) : (
-                    <div className="rounded-2xl border border-[#242424] bg-[#111111] p-4 text-xs text-[#A5A5A5]">
-                      Clique em <strong className="text-white">Carregar grupos</strong> abaixo para
-                      escolher qual grupo da empresa receberá os pedidos da cozinha.
-                    </div>
-                  )}
-                </div>
-              ) : null}
-
-              {/* Opção avançada recolhível para informar o ID manualmente se necessário */}
-              {canManage && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowManualGroupInput((prev) => !prev)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8E8E8E] transition hover:text-white"
-                  >
-                    {showManualGroupInput ? (
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    )}
-                    Informar ID do grupo manualmente
-                  </button>
-
-                  {showManualGroupInput && (
-                    <div className="mt-2.5 grid grid-cols-1 gap-2.5 rounded-2xl border border-[#242424] bg-[#111111] p-3.5 sm:grid-cols-2">
+                  <div className="space-y-3 rounded-2xl border border-[#242424] bg-[#111111] p-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-[11px] font-medium text-[#A5A5A5]">
-                          ID do grupo (@g.us)
-                        </label>
-                        <input
-                          type="text"
-                          value={manualGroupJid}
-                          onChange={(e) => setManualGroupJid(e.target.value)}
-                          placeholder="120363000000000000@g.us"
-                          className="w-full rounded-xl border border-[#2A2A2A] bg-[#0B0B0B] px-3 py-2 font-mono text-xs text-white placeholder-[#555] focus:border-[#16C75B] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-[11px] font-medium text-[#A5A5A5]">
+                        <label
+                          htmlFor="kitchen-group-name"
+                          className="mb-1.5 block text-[11px] font-semibold text-[#CFCFCF]"
+                        >
                           Nome do grupo
                         </label>
                         <input
+                          id="kitchen-group-name"
                           type="text"
-                          value={manualGroupName}
-                          onChange={(e) => setManualGroupName(e.target.value)}
-                          placeholder="Ex.: Cozinha Martins"
-                          className="w-full rounded-xl border border-[#2A2A2A] bg-[#0B0B0B] px-3 py-2 text-xs text-white placeholder-[#555] focus:border-[#16C75B] focus:outline-none"
+                          maxLength={80}
+                          value={groupNameInput}
+                          onChange={(e) => setGroupNameInput(e.target.value)}
+                          placeholder={DEFAULT_KITCHEN_GROUP_NAME}
+                          className="w-full rounded-xl border border-[#2A2A2A] bg-[#0B0B0B] px-3 py-2.5 text-xs text-white placeholder-[#555] focus:border-[#16C75B] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="kitchen-group-participant"
+                          className="mb-1.5 block text-[11px] font-semibold text-[#CFCFCF]"
+                        >
+                          1º participante (WhatsApp com DDD)
+                        </label>
+                        <input
+                          id="kitchen-group-participant"
+                          type="tel"
+                          value={participantPhoneInput}
+                          onChange={(e) =>
+                            setParticipantPhoneInput(formatBrPhoneInput(e.target.value))
+                          }
+                          placeholder="(34) 99999-9999"
+                          className="w-full rounded-xl border border-[#2A2A2A] bg-[#0B0B0B] px-3 py-2.5 text-xs tabular-nums text-white placeholder-[#555] focus:border-[#16C75B] focus:outline-none"
                         />
                       </div>
                     </div>
+
+                    <p className="text-[11px] leading-relaxed text-[#9C9C9C]">
+                      {isAttendanceConnected
+                        ? 'O WhatsApp exige 1 participante inicial (seu celular pessoal ou alguém da cozinha). Depois de criar, você recebe o link para convidar o restante da equipe.'
+                        : 'Conecte o WhatsApp de Atendimento ao lado primeiro e clique em "Criar Grupo da Cozinha". Depois de criar, você recebe o link para convidar a equipe.'}
+                    </p>
+
+                    <p className="inline-flex items-center gap-1.5 text-[11px] text-[#22E06B]">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />A IA nunca responde mensagens
+                      dentro de grupos — apenas envia os pedidos confirmados.
+                    </p>
+                  </div>
+
+                  {/* Opção secundária discreta caso já exista um grupo criado no celular */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !showExistingPicker;
+                        setShowExistingPicker(next);
+                        if (next && isAttendanceConnected && !groupsLoaded) {
+                          void loadExistingGroups(true);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8E8E8E] transition hover:text-white"
+                    >
+                      {showExistingPicker ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                      Já tenho um grupo criado — escolher da lista
+                    </button>
+
+                    {showExistingPicker && (
+                      <div className="mt-2.5 space-y-2.5 rounded-2xl border border-[#242424] bg-[#111111] p-3.5">
+                        {!isAttendanceConnected ? (
+                          <p className="text-xs text-[#A5A5A5]">
+                            Conecte o WhatsApp de Atendimento ao lado para carregar os grupos do
+                            aparelho.
+                          </p>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-2">
+                              <div className="relative flex-1">
+                                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7A7A7A]" />
+                                <input
+                                  type="text"
+                                  value={groupSearch}
+                                  onChange={(e) => setGroupSearch(e.target.value)}
+                                  placeholder="Buscar grupo existente..."
+                                  className="w-full rounded-xl border border-[#2A2A2A] bg-[#0B0B0B] py-2 pl-9 pr-3 text-xs text-white placeholder-[#555] focus:border-[#16C75B] focus:outline-none"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                disabled={loadingGroups}
+                                onClick={() => void loadExistingGroups(false)}
+                                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#2A2A2A] bg-[#161616] px-3 py-2 text-xs font-semibold text-white transition hover:border-[#16C75B] disabled:opacity-50"
+                              >
+                                <RefreshCw
+                                  className={`h-3.5 w-3.5 ${loadingGroups ? 'animate-spin' : ''}`}
+                                />
+                                Atualizar
+                              </button>
+                            </div>
+
+                            {loadingGroups ? (
+                              <div className="flex items-center justify-center gap-2 py-5 text-xs text-[#A5A5A5]">
+                                <Loader2 className="h-4 w-4 animate-spin text-[#16C75B]" />
+                                Carregando grupos...
+                              </div>
+                            ) : filteredGroups.length > 0 ? (
+                              <div className="max-h-44 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+                                {filteredGroups.map((g) => {
+                                  const isSelected = selectedExistingJid === g.jid;
+                                  return (
+                                    <button
+                                      key={g.jid}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedExistingJid(g.jid);
+                                        setSelectedExistingName(g.name);
+                                      }}
+                                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                                        isSelected
+                                          ? 'border-[#16C75B] bg-[#16C75B]/15 text-white'
+                                          : 'border-[#242424] bg-[#0D0D0D] text-[#D4D4D4] hover:border-[#3A3A3A]'
+                                      }`}
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="truncate text-xs font-bold text-white">
+                                          {g.name}
+                                        </p>
+                                        <p className="text-[10px] text-[#8E8E8E]">
+                                          {g.participantsCount > 0
+                                            ? `${g.participantsCount} participante${g.participantsCount === 1 ? '' : 's'}`
+                                            : 'Grupo WhatsApp'}
+                                        </p>
+                                      </div>
+                                      {isSelected && (
+                                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[#22E06B]" />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="py-2 text-xs text-[#8E8E8E]">
+                                {groupsLoaded
+                                  ? 'Nenhum grupo encontrado neste WhatsApp.'
+                                  : 'Clique em Atualizar para listar os grupos do WhatsApp.'}
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Estado 2: Grupo já criado/vinculado -> Link de convite + resumo */}
+              {hasSavedGroup && !isInitialLoading && (
+                <div className="space-y-3 rounded-2xl border border-[#16C75B]/25 bg-[#111111] p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold text-white">Link de convite da equipe</p>
+                      <p className="mt-0.5 text-[11px] text-[#9C9C9C]">
+                        Envie este link para os funcionários da cozinha entrarem no grupo.
+                      </p>
+                    </div>
+                  </div>
+
+                  {kitchenConfig?.inviteUrl ? (
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#242424] bg-[#0B0B0B] px-3 py-2">
+                      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#CFCFCF]">
+                        {kitchenConfig.inviteUrl}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(kitchenConfig.inviteUrl ?? '');
+                          showFeedback('Link de convite copiado!');
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#16C75B]/15 px-2.5 py-1 text-[11px] font-bold text-[#22E06B] transition hover:bg-[#16C75B] hover:text-[#052911]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copiar
+                      </button>
+                      <a
+                        href={kitchenConfig.inviteUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#2A2A2A] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:border-[#16C75B]"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Abrir
+                      </a>
+                    </div>
+                  ) : (
+                    canManage && (
+                      <button
+                        type="button"
+                        disabled={!isAttendanceConnected || loadingInviteLink}
+                        onClick={() => void handleFetchInviteLink()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#16C75B]/40 bg-[#16C75B]/10 px-3.5 py-2 text-xs font-bold text-[#22E06B] transition hover:bg-[#16C75B] hover:text-[#052911] disabled:opacity-50"
+                      >
+                        {loadingInviteLink ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Link2 className="h-3.5 w-3.5" />
+                        )}
+                        Gerar link de convite
+                      </button>
+                    )
                   )}
+
+                  <p className="inline-flex items-center gap-1.5 text-[11px] text-[#22E06B]">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />A IA nunca responde mensagens
+                    enviadas dentro do grupo — apenas dispara os pedidos confirmados.
+                  </p>
                 </div>
               )}
             </div>
@@ -1008,12 +1157,12 @@ export function WhatsAppConnectionsPanel() {
             {/* Ações do balão Grupo da Cozinha */}
             {canManage && (
               <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-[#242424] pt-4">
-                {hasUnsavedGroupSelection ? (
-                  <>
+                {!hasSavedGroup ? (
+                  showExistingPicker && selectedExistingJid ? (
                     <button
                       type="button"
                       disabled={savingGroup}
-                      onClick={() => void handleSaveKitchenGroup()}
+                      onClick={() => void handleLinkExistingGroup()}
                       className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#16C75B] px-4 py-2.5 text-xs font-extrabold text-[#052911] transition hover:bg-emerald-400 disabled:opacity-50"
                     >
                       {savingGroup ? (
@@ -1021,50 +1170,37 @@ export function WhatsAppConnectionsPanel() {
                       ) : (
                         <Save className="h-4 w-4" />
                       )}
-                      Salvar Grupo
+                      Vincular Grupo Selecionado
                     </button>
-                    {isAttendanceConnected && (
-                      <button
-                        type="button"
-                        disabled={loadingGroups || savingGroup}
-                        onClick={() => void loadWhatsAppGroups(false)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#2A2A2A] bg-[#111111] px-3.5 py-2.5 text-xs font-semibold text-white transition hover:border-[#16C75B] disabled:opacity-50"
-                      >
-                        <RefreshCw className={`h-3.5 w-3.5 ${loadingGroups ? 'animate-spin' : ''}`} />
-                        Atualizar
-                      </button>
-                    )}
-                  </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={creatingGroup || isInitialLoading}
+                      onClick={() => void handleCreateKitchenGroup()}
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#16C75B] px-4 py-2.5 text-xs font-extrabold text-[#052911] transition hover:bg-emerald-400 disabled:opacity-50"
+                    >
+                      {creatingGroup ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <PlusCircle className="h-4 w-4" />
+                      )}
+                      {creatingGroup ? 'Criando grupo...' : 'Criar Grupo da Cozinha'}
+                    </button>
+                  )
                 ) : (
-                  <button
-                    type="button"
-                    disabled={!isAttendanceConnected || loadingGroups || isInitialLoading}
-                    onClick={() => void loadWhatsAppGroups(false)}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#16C75B] px-4 py-2.5 text-xs font-extrabold text-[#052911] transition hover:bg-emerald-400 disabled:opacity-50"
-                  >
-                    {loadingGroups ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <RefreshCw className="h-4 w-4" />
-                    )}
-                    {groupsLoaded ? 'Atualizar grupos' : 'Carregar grupos'}
-                  </button>
-                )}
-
-                {hasSavedGroup && (
                   <>
                     <button
                       type="button"
                       disabled={!isAttendanceConnected || testingGroup || savingGroup}
                       onClick={() => void handleTestKitchenGroup()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#16C75B]/40 bg-[#16C75B]/10 px-4 py-2.5 text-xs font-bold text-[#22E06B] transition hover:bg-[#16C75B] hover:text-[#052911] disabled:opacity-50"
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#16C75B] px-4 py-2.5 text-xs font-extrabold text-[#052911] transition hover:bg-emerald-400 disabled:opacity-50"
                     >
                       {testingGroup ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
                         <Send className="h-4 w-4" />
                       )}
-                      Enviar teste
+                      Enviar mensagem de teste
                     </button>
 
                     <button
@@ -1072,7 +1208,7 @@ export function WhatsAppConnectionsPanel() {
                       disabled={savingGroup || testingGroup}
                       onClick={() => setConfirmUnlinkGroup(true)}
                       aria-label="Remover grupo da cozinha"
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-3.5 py-2.5 text-xs font-bold text-[#F87171] transition hover:bg-[#EF4444] hover:text-white disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-4 py-2.5 text-xs font-bold text-[#F87171] transition hover:bg-[#EF4444] hover:text-white disabled:opacity-50"
                     >
                       <Trash2 className="h-4 w-4" />
                       Remover
@@ -1112,7 +1248,7 @@ export function WhatsAppConnectionsPanel() {
           void handleUnlinkKitchenGroup();
         }}
         title="Remover vínculo do Grupo da Cozinha?"
-        description="Os novos pedidos confirmados deixarão de ser enviados para este grupo até que você vincule outro grupo."
+        description="Os novos pedidos confirmados deixarão de ser enviados para este grupo até que você crie ou vincule outro grupo."
         confirmLabel="Sim, remover"
         variant="danger"
       />
