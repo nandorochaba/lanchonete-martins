@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   Clock,
   Copy,
@@ -8,6 +9,8 @@ import {
   ExternalLink,
   Info,
   MapPin,
+  MessageCircle,
+  QrCode,
   RefreshCw,
   ShoppingBag,
   User,
@@ -24,6 +27,7 @@ import type {
 } from '../../types';
 import { formatBRL } from '../../utils/currency';
 import { formatDeliveryAddress } from '../../utils/whatsapp';
+import { formatPhoneInput } from '../../utils/search';
 import { WhatsAppButton } from './WhatsAppButton';
 
 interface OrderReviewProps {
@@ -42,6 +46,7 @@ interface OrderReviewProps {
   onEditCart: () => void;
   onConfirmAndRegister: () => void;
   onCopyMessage: () => void;
+  onCopyPixKey?: () => void;
   onStartNewOrder: () => void;
 }
 
@@ -61,12 +66,32 @@ export function OrderReview({
   onEditCart,
   onConfirmAndRegister,
   onCopyMessage,
+  onCopyPixKey,
   onStartNewOrder,
 }: OrderReviewProps) {
   const [showMessagePreview, setShowMessagePreview] = useState(false);
+  const [pixCopied, setPixCopied] = useState(false);
 
   const isRegistered = Boolean(registeredOrder);
+  const isDirectGroupOrder = registeredOrder?.dispatchMode === 'group_direct';
+  const isDirectGroupSent = Boolean(isDirectGroupOrder && registeredOrder?.kitchenDispatched !== false);
+  const isDirectGroupMode = Boolean(settings.directGroupDispatch);
   const isStoreClosed = !settings.isOpen && !isRegistered;
+
+  const etaText =
+    fulfillmentMode === 'delivery'
+      ? settings.deliveryEtaMin && settings.deliveryEtaMax
+        ? `Previsão de entrega: ${settings.deliveryEtaMin} a ${settings.deliveryEtaMax} min`
+        : 'Previsão de entrega: 30 a 50 min'
+      : settings.pickupEtaMin
+        ? `Retirada no balcão em cerca de ${settings.pickupEtaMin} min`
+        : 'Retirada no balcão em cerca de 20 min';
+
+  function handlePixCopyClick() {
+    onCopyPixKey?.();
+    setPixCopied(true);
+    window.setTimeout(() => setPixCopied(false), 2500);
+  }
 
   // Quando o pedido já foi registrado no backend, os valores definitivos vêm do PostgreSQL
   const finalSubtotal = registeredOrder ? registeredOrder.subtotal : totals.subtotal;
@@ -78,7 +103,113 @@ export function OrderReview({
   return (
     <div className="space-y-5">
       {/* Estado: Pedido registrado com sucesso no backend */}
-      {registeredOrder && (
+      {registeredOrder && isDirectGroupOrder && (
+        <div
+          role="status"
+          className="animate-slide-up rounded-2xl border border-emerald-500/40 bg-emerald-950/35 p-5"
+        >
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-400" />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-base font-extrabold text-white sm:text-lg">
+                  {isDirectGroupSent
+                    ? 'Pedido enviado para a cozinha!'
+                    : 'Pedido registrado com sucesso!'}
+                </h2>
+                {registeredOrder.orderNumber && (
+                  <span className="rounded-full bg-[#FFC400]/15 px-2.5 py-0.5 text-xs font-bold text-[#FFC400]">
+                    #{registeredOrder.orderNumber}
+                  </span>
+                )}
+              </div>
+
+              <p className="mt-1.5 text-sm leading-relaxed text-[#E2E2E2]">
+                {isDirectGroupSent ? (
+                  <>
+                    Seu pedido foi recebido pela equipe da <strong>{settings.name}</strong> (Total:{' '}
+                    <strong className="text-[#FFC400]">{formatBRL(registeredOrder.total)}</strong>).{' '}
+                    <span className="text-[#CFCFCF]">{etaText}.</span>
+                  </>
+                ) : (
+                  <>
+                    {registeredOrder.dispatchWarning ??
+                      `Seu pedido foi salvo na ${settings.name} (Total: ${formatBRL(registeredOrder.total)}).`}{' '}
+                    Se preferir, envie uma cópia pelo WhatsApp abaixo.
+                  </>
+                )}
+              </p>
+
+              {/* Bloco de Chave Pix na própria tela (quando pagamento = Pix) */}
+              {registeredOrder.pixKey && (
+                <div className="mt-4 rounded-xl border border-[#2F2F2F] bg-[#121212] p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#FFC400]">
+                        <QrCode className="h-3.5 w-3.5" />
+                        Chave Pix ({registeredOrder.pixKeyType || 'Celular'})
+                      </p>
+                      <p className="mt-1 break-all font-mono text-sm font-bold text-white">
+                        {registeredOrder.pixKeyType === 'Celular'
+                          ? formatPhoneInput(registeredOrder.pixKey)
+                          : registeredOrder.pixKey}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handlePixCopyClick}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#FFC400]/45 bg-[#FFC400]/12 px-3 py-1.5 text-xs font-bold text-[#FFC400] transition hover:bg-[#FFC400] hover:text-[#090909]"
+                    >
+                      {pixCopied ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          Copiada!
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copiar chave Pix
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-[#A5A5A5]">
+                    Faça o Pix no valor de <strong className="text-white">{formatBRL(registeredOrder.total)}</strong>. Se quiser, envie o comprovante pelo botão abaixo.
+                  </p>
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={onStartNewOrder}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#FFC400] px-4 py-2.5 text-xs font-extrabold text-[#090909] shadow-lg shadow-[#FFC400]/20 transition hover:bg-[#E5A900] sm:text-sm"
+                >
+                  Voltar ao cardápio
+                </button>
+
+                {registeredOrder.whatsappUrl && (
+                  <a
+                    href={registeredOrder.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#363636] bg-[#181818] px-4 py-2.5 text-xs font-bold text-white transition hover:border-[#FFC400]/60 sm:text-sm"
+                  >
+                    <MessageCircle className="h-4 w-4 text-emerald-400" />
+                    {!isDirectGroupSent
+                      ? 'Enviar pedido no WhatsApp'
+                      : registeredOrder.pixKey
+                        ? 'Enviar comprovante no WhatsApp'
+                        : 'Falar com a lanchonete'}
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {registeredOrder && !isDirectGroupOrder && (
         <div
           role="status"
           className="animate-slide-up rounded-2xl border border-emerald-500/40 bg-emerald-950/35 p-5"
@@ -325,8 +456,8 @@ export function OrderReview({
         </dl>
       </div>
 
-      {/* Pré-visualização da mensagem formatada retornada pelo backend */}
-      {registeredOrder?.whatsappMessage && (
+      {/* Pré-visualização da mensagem formatada (apenas no fluxo clássico ou fallback) */}
+      {registeredOrder?.whatsappMessage && !isDirectGroupSent && (
         <div className="rounded-2xl border border-[#262626] bg-[#141414] p-4">
           <button
             type="button"
@@ -363,9 +494,9 @@ export function OrderReview({
             <div className="flex items-start gap-2.5 rounded-xl border border-[#2B2B2B] bg-[#151515] px-4 py-3 text-xs text-[#B5B5B5]">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#FFC400]" />
               <span>
-                Ao confirmar, seu pedido será validado e registrado no sistema da{' '}
-                {settings.name} com os preços oficiais do cardápio e encaminhado ao
-                WhatsApp.
+                {isDirectGroupMode
+                  ? `Ao finalizar, seu pedido será enviado diretamente para a cozinha da ${settings.name} com os preços oficiais do cardápio.`
+                  : `Ao confirmar, seu pedido será validado e registrado no sistema da ${settings.name} com os preços oficiais do cardápio e encaminhado ao WhatsApp.`}
               </span>
             </div>
           )}
@@ -382,12 +513,15 @@ export function OrderReview({
             </button>
 
             <WhatsAppButton
+              icon={isDirectGroupMode ? 'check' : 'whatsapp'}
               label={
                 isStoreClosed
                   ? 'Lanchonete fechada no momento'
                   : isSubmitting
-                    ? 'Registrando pedido...'
-                    : `Confirmar e enviar pelo WhatsApp • ${formatBRL(totals.total)}`
+                    ? 'Enviando pedido...'
+                    : isDirectGroupMode
+                      ? `Finalizar pedido • ${formatBRL(totals.total)}`
+                      : `Confirmar e enviar pelo WhatsApp • ${formatBRL(totals.total)}`
               }
               onClick={onConfirmAndRegister}
               loading={isSubmitting}

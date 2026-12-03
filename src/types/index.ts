@@ -138,6 +138,7 @@ export interface BusinessSettings {
   phone: string | null;
   whatsappNumber: string | null;
   whatsappDisplay: string | null;
+  directGroupDispatch?: boolean;
   address: string | null;
   city: string | null;
   state: string | null;
@@ -209,6 +210,12 @@ export interface CreatedOrderResult {
   whatsappUrl: string;
   status: string;
   createdAt: string;
+  dispatchMode?: 'group_direct' | 'whatsapp_redirect';
+  kitchenDispatched?: boolean;
+  kitchenGroupName?: string | null;
+  dispatchWarning?: string | null;
+  pixKey?: string | null;
+  pixKeyType?: string | null;
 }
 
 export interface Order {
@@ -226,5 +233,5 @@ export interface Order {
   paymentMethodLabel: string | null;
   whatsappMessage: string;
   whatsappUrl: string;
-  status: 'registered_pending_whatsapp';
+  status: 'confirmed' | 'registered_pending_whatsapp';
 }

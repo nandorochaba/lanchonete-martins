@@ -22,11 +22,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   DEFAULT_KITCHEN_GROUP_NAME,
-  DEFAULT_KITCHEN_GROUP_PARTICIPANT_PHONE,
   IS_KITCHEN_GROUP_MODE,
   KITCHEN_DISPATCH_MODE,
 } from '../../../config/kitchenDispatchMode';
-import { ConfirmDialog } from '../../components/ui/AdminModal';
+import { formatPhoneInput } from '../../../utils/search';
+import { AdminModal, ConfirmDialog } from '../../components/ui/AdminModal';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { useAdminStore } from '../../contexts/AdminStoreContext';
 import { adminBackendClient } from '../../services/adminBackendClient';
@@ -119,6 +119,9 @@ export function WhatsAppConnectionsPanel() {
   const [confirmDisconnect, setConfirmDisconnect] = useState<WhatsAppChannelKey | null>(null);
 
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [createGroupModalOpen, setCreateGroupModalOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState(DEFAULT_KITCHEN_GROUP_NAME);
+  const [newGroupParticipantPhone, setNewGroupParticipantPhone] = useState('');
   const [loadingInviteLink, setLoadingInviteLink] = useState(false);
   const [testingGroup, setTestingGroup] = useState(false);
   const [removingGroup, setRemovingGroup] = useState(false);
@@ -328,7 +331,7 @@ export function WhatsAppConnectionsPanel() {
     }
   }
 
-  async function handleCreateKitchenGroup() {
+  function handleOpenCreateGroupModal() {
     if (!isLiveAuthenticated) {
       showFeedback('Entre com sua conta da lanchonete para criar o grupo de pedidos.', true);
       return;
@@ -337,15 +340,28 @@ export function WhatsAppConnectionsPanel() {
       showFeedback('Conecte o WhatsApp de Atendimento ao lado primeiro para criar o grupo.', true);
       return;
     }
+    setNewGroupName(DEFAULT_KITCHEN_GROUP_NAME);
+    setNewGroupParticipantPhone('');
+    setCreateGroupModalOpen(true);
+  }
+
+  async function handleCreateKitchenGroup() {
+    const cleanDigits = newGroupParticipantPhone.replace(/\D/g, '');
+    if (cleanDigits.length < 10) {
+      showFeedback('Informe um WhatsApp válido com DDD (ex.: (34) 99999-9999) de alguém da equipe.', true);
+      return;
+    }
 
     setCreatingGroup(true);
     try {
       const res = await adminBackendClient.createKitchenGroup({
-        groupName: DEFAULT_KITCHEN_GROUP_NAME,
-        participantPhone: DEFAULT_KITCHEN_GROUP_PARTICIPANT_PHONE,
+        groupName: newGroupName.trim() || DEFAULT_KITCHEN_GROUP_NAME,
+        participantPhone: cleanDigits.startsWith('55') && cleanDigits.length >= 12 ? cleanDigits : `55${cleanDigits}`,
       });
       if (res.ok && res.kitchen_config) {
         setKitchenConfig(res.kitchen_config);
+        setCreateGroupModalOpen(false);
+        setNewGroupParticipantPhone('');
         showFeedback(
           `Grupo "${res.kitchen_config.groupName || DEFAULT_KITCHEN_GROUP_NAME}" criado e vinculado com sucesso!`
         );
@@ -813,7 +829,7 @@ export function WhatsAppConnectionsPanel() {
                   <button
                     type="button"
                     disabled={creatingGroup || isInitialLoading}
-                    onClick={() => void handleCreateKitchenGroup()}
+                    onClick={handleOpenCreateGroupModal}
                     className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#16C75B] px-4 py-2.5 text-xs font-extrabold text-[#052911] transition hover:bg-emerald-400 disabled:opacity-50"
                   >
                     {creatingGroup ? (
@@ -904,6 +920,82 @@ export function WhatsAppConnectionsPanel() {
         confirmLabel="Sim, remover"
         variant="danger"
       />
+
+      <AdminModal
+        open={createGroupModalOpen}
+        onClose={() => {
+          if (!creatingGroup) setCreateGroupModalOpen(false);
+        }}
+        title="Criar Grupo de Pedidos"
+        subtitle="Informe o WhatsApp de 1 pessoa da equipe para iniciar o grupo."
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={creatingGroup}
+              onClick={() => setCreateGroupModalOpen(false)}
+              className="rounded-xl border border-[#2C2C2C] px-4 py-2 text-xs font-semibold text-[#CFCFCF] transition hover:bg-[#1E1E1E] disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={creatingGroup}
+              onClick={() => void handleCreateKitchenGroup()}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#16C75B] px-4 py-2 text-xs font-extrabold text-[#052911] transition hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {creatingGroup ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <PlusCircle className="h-3.5 w-3.5" />
+              )}
+              {creatingGroup ? 'Criando grupo...' : 'Criar grupo'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <div>
+            <label
+              htmlFor="new-kitchen-group-name"
+              className="block text-xs font-semibold text-[#D4D4D4]"
+            >
+              Nome do grupo
+            </label>
+            <input
+              id="new-kitchen-group-name"
+              type="text"
+              maxLength={80}
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder={DEFAULT_KITCHEN_GROUP_NAME}
+              className="mt-1.5 h-10 w-full rounded-xl border border-[#2D2D2D] bg-[#101010] px-3 text-sm text-white placeholder-[#707070] focus:border-[#16C75B] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="new-kitchen-group-phone"
+              className="block text-xs font-semibold text-[#D4D4D4]"
+            >
+              1º participante (WhatsApp com DDD)
+            </label>
+            <input
+              id="new-kitchen-group-phone"
+              type="tel"
+              inputMode="tel"
+              value={newGroupParticipantPhone}
+              onChange={(e) => setNewGroupParticipantPhone(formatPhoneInput(e.target.value))}
+              placeholder="(34) 99999-9999"
+              className="mt-1.5 h-10 w-full rounded-xl border border-[#2D2D2D] bg-[#101010] px-3 text-sm text-white placeholder-[#707070] focus:border-[#16C75B] focus:outline-none"
+            />
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#8E8E8E]">
+              Use um número diferente do WhatsApp de Atendimento (ex.: celular pessoal ou de um
+              funcionário). Depois você pode adicionar o resto da equipe pelo link de convite.
+            </p>
+          </div>
+        </div>
+      </AdminModal>
     </div>
   );
 }

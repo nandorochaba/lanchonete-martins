@@ -11,7 +11,7 @@ import { useCart } from '../contexts/CartContext';
 import { useCatalog } from '../contexts/CatalogContext';
 import { useToast } from '../contexts/ToastContext';
 import { formatBRL } from '../utils/currency';
-import { resolveOrderWhatsAppUrl } from '../utils/whatsapp';
+import { buildWhatsAppSupportUrl, resolveOrderWhatsAppUrl } from '../utils/whatsapp';
 
 export function OrdersPage() {
   const { localOrders, clearOrderHistory, reorderFromHistory } = useCart();
@@ -92,7 +92,9 @@ export function OrdersPage() {
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
                       <CheckCircle2 className="h-3 w-3" />
-                      Registrado • Finalização no WhatsApp
+                      {order.status === 'confirmed'
+                        ? 'Confirmado • Enviado para a cozinha'
+                        : 'Registrado • Finalização no WhatsApp'}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-[#9A9A9A]">
@@ -152,15 +154,24 @@ export function OrdersPage() {
                   Colocar itens no carrinho
                 </button>
 
-                <a
-                  href={resolveOrderWhatsAppUrl(order, settings)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#303030] bg-[#1B1B1B] px-4 py-2 text-xs font-bold text-white transition hover:border-[#FFC400]/60 hover:text-[#FFC400]"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  Reabrir no WhatsApp
-                </a>
+                {(() => {
+                  const waHref =
+                    order.status === 'confirmed'
+                      ? buildWhatsAppSupportUrl(settings) ?? ''
+                      : resolveOrderWhatsAppUrl(order, settings);
+                  if (!waHref) return null;
+                  return (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#303030] bg-[#1B1B1B] px-4 py-2 text-xs font-bold text-white transition hover:border-[#FFC400]/60 hover:text-[#FFC400]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      {order.status === 'confirmed' ? 'Falar no WhatsApp' : 'Reabrir no WhatsApp'}
+                    </a>
+                  );
+                })()}
               </div>
             </article>
           ))}

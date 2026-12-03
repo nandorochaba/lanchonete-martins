@@ -237,6 +237,9 @@ export function CheckoutPage() {
       const snapshotItems = [...cart.items];
       const snapshotMode = cart.fulfillmentMode;
 
+      const isDirectGroup = result.dispatchMode === 'group_direct';
+      const kitchenDispatched = isDirectGroup && result.kitchenDispatched !== false;
+
       const savedOrder: Order = {
         id: result.orderId,
         orderNumber: result.orderNumber,
@@ -252,7 +255,7 @@ export function CheckoutPage() {
         paymentMethodLabel: selectedPaymentMethod?.label ?? null,
         whatsappMessage: result.whatsappMessage,
         whatsappUrl: result.whatsappUrl,
-        status: 'registered_pending_whatsapp',
+        status: kitchenDispatched ? 'confirmed' : 'registered_pending_whatsapp',
       };
 
       setSubmittedSnapshot({ items: snapshotItems, fulfillmentMode: snapshotMode });
@@ -268,11 +271,29 @@ export function CheckoutPage() {
       }
       idempotencyKeyRef.current = generateIdempotencyKey();
 
-      // Abre o link oficial do WhatsApp retornado pelo backend
-      window.open(result.whatsappUrl, '_blank', 'noopener,noreferrer');
-      showToast('Pedido registrado com sucesso!', {
-        description: 'Encaminhe a mensagem no WhatsApp para confirmar com a lanchonete.',
-      });
+      if (isDirectGroup) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (kitchenDispatched) {
+          showToast('Pedido enviado para a cozinha!', {
+            description: result.orderNumber
+              ? `Pedido #${result.orderNumber} confirmado com sucesso.`
+              : 'Seu pedido foi recebido pela nossa equipe.',
+          });
+        } else {
+          showToast('Pedido registrado no sistema!', {
+            description:
+              result.dispatchWarning ??
+              'Seu pedido foi salvo. Se desejar, confirme também pelo WhatsApp.',
+            variant: 'info',
+          });
+        }
+      } else {
+        // Modo clássico: abre o link oficial do WhatsApp retornado pelo backend
+        window.open(result.whatsappUrl, '_blank', 'noopener,noreferrer');
+        showToast('Pedido registrado com sucesso!', {
+          description: 'Encaminhe a mensagem no WhatsApp para confirmar com a lanchonete.',
+        });
+      }
     } catch (err) {
       const message =
         err instanceof Error
@@ -299,6 +320,18 @@ export function CheckoutPage() {
       showToast('Mensagem do pedido copiada!', { variant: 'info' });
     } catch {
       showToast('Não foi possível copiar automaticamente.', { variant: 'error' });
+    }
+  }
+
+  async function handleCopyPixKey() {
+    if (!registeredResult?.pixKey) return;
+    try {
+      await navigator.clipboard.writeText(registeredResult.pixKey);
+      showToast('Chave Pix copiada!', {
+        description: 'Cole no app do seu banco para finalizar o pagamento.',
+      });
+    } catch {
+      showToast('Não foi possível copiar a chave Pix.', { variant: 'error' });
     }
   }
 
@@ -341,7 +374,9 @@ export function CheckoutPage() {
                 : 'bg-[#1F1F1F] text-[#8E8E8E]'
             }`}
           >
-            <span>2. Revisão e WhatsApp</span>
+            <span>
+              {settings.directGroupDispatch ? '2. Revisão e confirmação' : '2. Revisão e WhatsApp'}
+            </span>
           </li>
         </ol>
       </div>
@@ -404,6 +439,7 @@ export function CheckoutPage() {
               onEditCart={openCart}
               onConfirmAndRegister={handleConfirmAndRegister}
               onCopyMessage={handleCopyMessage}
+              onCopyPixKey={handleCopyPixKey}
               onStartNewOrder={handleStartNewOrder}
             />
           )}

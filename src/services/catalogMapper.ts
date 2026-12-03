@@ -130,6 +130,7 @@ function mapRestaurant(
     phone: restaurant.phone,
     whatsappNumber: normalizeWhatsappNumber(rawWhatsapp),
     whatsappDisplay: formatDisplayPhone(rawWhatsapp),
+    directGroupDispatch: Boolean(restaurant.direct_group_dispatch),
     address: restaurant.address,
     city: restaurant.city,
     state: restaurant.state,

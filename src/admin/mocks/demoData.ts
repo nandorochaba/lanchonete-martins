@@ -1133,7 +1133,7 @@ export function createDemoStoreSettings(): AdminStoreSettings {
     paymentMethods: ['pix', 'cash'],
     pixKeyConfigured: true,
     pixKeyType: 'Celular',
-    pixKeyMasked: '(11) •••••-2759',
+    pixKeyMasked: '(34) •••••-4532',
     deliveryEtaMin: 30,
     deliveryEtaMax: 50,
     pickupEtaMin: 20,

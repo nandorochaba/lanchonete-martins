@@ -15,6 +15,7 @@ export interface ApiRestaurant {
   slogan: string | null;
   phone: string | null;
   whatsapp_phone: string | null;
+  direct_group_dispatch?: boolean;
   address: string | null;
   city: string | null;
   state: string | null;
@@ -324,7 +325,18 @@ export async function submitOrderToApi(
     readString(raw.created_at) ??
     new Date().toISOString();
 
-  if (!whatsappUrl) {
+  const dispatchModeRaw = readString(raw.dispatch_mode);
+  const dispatchMode: 'group_direct' | 'whatsapp_redirect' =
+    dispatchModeRaw === 'group_direct' ? 'group_direct' : 'whatsapp_redirect';
+
+  const kitchenDispatched =
+    typeof raw.kitchen_dispatched === 'boolean' ? raw.kitchen_dispatched : undefined;
+  const kitchenGroupName = readString(raw.kitchen_group_name);
+  const dispatchWarning = readString(raw.dispatch_warning);
+  const pixKey = readString(raw.pix_key);
+  const pixKeyType = readString(raw.pix_key_type);
+
+  if (!whatsappUrl && dispatchMode !== 'group_direct') {
     throw new MartinsApiError(
       'O pedido foi processado, mas o link do WhatsApp não foi retornado pelo servidor.',
       502
@@ -341,5 +353,11 @@ export async function submitOrderToApi(
     whatsappUrl,
     status,
     createdAt,
+    dispatchMode,
+    kitchenDispatched,
+    kitchenGroupName,
+    dispatchWarning,
+    pixKey,
+    pixKeyType,
   };
 }

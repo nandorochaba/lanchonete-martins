@@ -21,9 +21,8 @@ export type KitchenDispatchMode = 'group' | 'dual_whatsapp';
 
 export const DEFAULT_KITCHEN_DISPATCH_MODE: KitchenDispatchMode = 'group';
 
-// Padrões pré-definidos ao clicar em "Criar Grupo de Pedidos"
+// Nome padrão pré-definido ao criar o grupo de pedidos
 export const DEFAULT_KITCHEN_GROUP_NAME = 'Pedido dos clientes';
-export const DEFAULT_KITCHEN_GROUP_PARTICIPANT_PHONE = '5511978212759'; // Sanyr (11) 97821-2759
 
 export function parseKitchenDispatchMode(raw?: string | null): KitchenDispatchMode | null {
   const normalized = String(raw ?? '')

@@ -50,7 +50,10 @@ function buildPrivacySafeWhatsAppSummary(order: Order): string {
 }
 
 function sanitizeOrderForStorage(order: Order): Order {
-  const safeMessage = buildPrivacySafeWhatsAppSummary(order);
+  const safeMessage =
+    order.status === 'confirmed'
+      ? `Olá! Gostaria de falar sobre o Pedido #${order.orderNumber ?? order.id.slice(0, 8)}.`
+      : buildPrivacySafeWhatsAppSummary(order);
   const waBaseMatch = /^(https:\/\/wa\.me\/\d+)/i.exec(order.whatsappUrl);
   const safeWaUrl = waBaseMatch
     ? `${waBaseMatch[1]}?text=${encodeURIComponent(safeMessage)}`
