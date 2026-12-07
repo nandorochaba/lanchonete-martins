@@ -118,6 +118,7 @@ DECLARE
   v_item public.inventory_items%ROWTYPE;
   v_prev numeric(12,3);
   v_next numeric(12,3);
+  v_delta numeric(12,3);
   v_clean_qty numeric(12,3) := abs(COALESCE(p_quantity, 0));
 BEGIN
   IF p_item_id IS NULL THEN
@@ -151,15 +152,19 @@ BEGIN
     v_next := GREATEST(0, round(v_clean_qty::numeric, 3));
   END IF;
 
+  v_delta := round((v_next - v_prev)::numeric, 3);
+
   UPDATE public.inventory_items
   SET current_quantity = v_next, updated_at = now()
   WHERE id = p_item_id;
 
   INSERT INTO public.inventory_movements (
-    inventory_item_id, type, quantity, previous_quantity, new_quantity, reason, created_by
+    item_id, type, quantity_delta, reason, performed_by
   ) VALUES (
-    p_item_id, p_type, v_clean_qty, v_prev, v_next,
-    LEFT(COALESCE(NULLIF(btrim(p_reason), ''), 'Movimentação operacional'), 250),
+    p_item_id,
+    p_type,
+    v_delta,
+    LEFT(COALESCE(NULLIF(btrim(p_reason), ''), 'Movimentação registrada'), 250),
     LEFT(COALESCE(NULLIF(btrim(p_actor_name), ''), 'Sistema'), 120)
   );
 
@@ -169,7 +174,8 @@ BEGIN
     'item_name', v_item.name,
     'unit', v_item.unit,
     'previous_quantity', v_prev,
-    'new_quantity', v_next
+    'new_quantity', v_next,
+    'quantity_delta', v_delta
   );
 END;
 $$;
