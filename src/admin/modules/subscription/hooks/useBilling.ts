@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { sanitizeInfinitePayUrl } from '../../../../utils/urlSecurity';
 import type {
   BillingOperationResult,
   CheckoutSessionResult,
@@ -69,13 +70,16 @@ export function useBilling(
   const startCheckout = useCallback(async (invoiceId: string) => {
     setActionFeedback(null);
     const result = await billingService.createCheckout(invoiceId);
-    if (result.ok && result.checkoutUrl) {
-      // Redireciona na mesma aba; ao finalizar, a InfinitePay retorna automaticamente para /admin/meu-plano
-      window.location.assign(result.checkoutUrl);
+    const safeUrl = sanitizeInfinitePayUrl(result.checkoutUrl);
+    if (result.ok && safeUrl) {
+      // Redireciona na mesma aba exclusivamente para URL HTTPS oficial da InfinitePay
+      window.location.assign(safeUrl);
     } else {
       setActionFeedback({
         type: result.pendingIntegration ? 'info' : 'error',
-        text: result.message,
+        text: result.ok
+          ? 'Link de pagamento inválido retornado pelo servidor.'
+          : result.message,
       });
     }
     return result;

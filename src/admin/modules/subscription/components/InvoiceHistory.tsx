@@ -1,5 +1,6 @@
 import { CheckCircle2, ExternalLink, FileText, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
+import { sanitizeInfinitePayUrl } from '../../../../utils/urlSecurity';
 import type { SubscriptionInvoice } from '../schemas/subscriptionSchema';
 import {
   formatCurrencyBR,
@@ -96,17 +97,21 @@ export function InvoiceHistory({
                 {formatCurrencyBR(inv.amount)}
               </span>
 
-              {inv.receiptUrl && (
-                <a
-                  href={inv.receiptUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#303030] bg-[#1C1C1C] px-3 py-1.5 text-xs font-semibold text-[#D4D4D4] transition hover:border-[#FFC800]/50 hover:text-white"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  Comprovante
-                </a>
-              )}
+              {(() => {
+                const safeReceipt = sanitizeInfinitePayUrl(inv.receiptUrl);
+                if (!safeReceipt) return null;
+                return (
+                  <a
+                    href={safeReceipt}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#303030] bg-[#1C1C1C] px-3 py-1.5 text-xs font-semibold text-[#D4D4D4] transition hover:border-[#FFC800]/50 hover:text-white"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Comprovante
+                  </a>
+                );
+              })()}
 
               {canPay && (
                 <div className="flex items-center gap-2">

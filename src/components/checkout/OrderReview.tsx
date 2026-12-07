@@ -28,6 +28,7 @@ import type {
 import { formatBRL } from '../../utils/currency';
 import { formatDeliveryAddress } from '../../utils/whatsapp';
 import { formatPhoneInput } from '../../utils/search';
+import { sanitizeWhatsAppUrl } from '../../utils/urlSecurity';
 import { WhatsAppButton } from './WhatsAppButton';
 
 interface OrderReviewProps {
@@ -188,21 +189,25 @@ export function OrderReview({
                   Voltar ao cardápio
                 </button>
 
-                {registeredOrder.whatsappUrl && (
-                  <a
-                    href={registeredOrder.whatsappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#363636] bg-[#181818] px-4 py-2.5 text-xs font-bold text-white transition hover:border-[#FFC400]/60 sm:text-sm"
-                  >
-                    <MessageCircle className="h-4 w-4 text-emerald-400" />
-                    {!isDirectGroupSent
-                      ? 'Enviar pedido no WhatsApp'
-                      : registeredOrder.pixKey
-                        ? 'Enviar comprovante no WhatsApp'
-                        : 'Falar com a lanchonete'}
-                  </a>
-                )}
+                {(() => {
+                  const safeWaUrl = sanitizeWhatsAppUrl(registeredOrder.whatsappUrl);
+                  if (!safeWaUrl) return null;
+                  return (
+                    <a
+                      href={safeWaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl border border-[#363636] bg-[#181818] px-4 py-2.5 text-xs font-bold text-white transition hover:border-[#FFC400]/60 sm:text-sm"
+                    >
+                      <MessageCircle className="h-4 w-4 text-emerald-400" />
+                      {!isDirectGroupSent
+                        ? 'Enviar pedido no WhatsApp'
+                        : registeredOrder.pixKey
+                          ? 'Enviar comprovante no WhatsApp'
+                          : 'Falar com a lanchonete'}
+                    </a>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -237,15 +242,21 @@ export function OrderReview({
               </p>
 
               <div className="mt-4 flex flex-wrap gap-2.5">
-                <a
-                  href={registeredOrder.whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#FFC400] px-4 py-2.5 text-xs font-extrabold text-[#090909] shadow-lg shadow-[#FFC400]/20 transition hover:bg-[#E5A900] sm:text-sm"
-                >
-                  <ExternalLink className="h-4 w-4" />
-                  Abrir pedido no WhatsApp
-                </a>
+                {(() => {
+                  const safeWaUrl = sanitizeWhatsAppUrl(registeredOrder.whatsappUrl);
+                  if (!safeWaUrl) return null;
+                  return (
+                    <a
+                      href={safeWaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#FFC400] px-4 py-2.5 text-xs font-extrabold text-[#090909] shadow-lg shadow-[#FFC400]/20 transition hover:bg-[#E5A900] sm:text-sm"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                      Abrir pedido no WhatsApp
+                    </a>
+                  );
+                })()}
 
                 {registeredOrder.whatsappMessage && (
                   <button

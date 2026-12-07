@@ -1,4 +1,5 @@
 import { assertEdgeFunctionUrl, resolveEdgeFunctionUrl } from '../../../../utils/supabaseUrls';
+import { sanitizeInfinitePayUrl } from '../../../../utils/urlSecurity';
 import { getSupabaseClient } from '../../../services/supabaseClient';
 import type {
   BillingOperationResult,
@@ -42,6 +43,9 @@ async function authorizedBillingRequest<T>(
 
     const parsed = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
+      if (res.status === 401) {
+        window.dispatchEvent(new CustomEvent('martins:admin-unauthorized'));
+      }
       return {
         status: res.status,
         data: null,
@@ -115,7 +119,7 @@ export const billingService = {
     const res = await authorizedBillingRequest<{ invoices?: SubscriptionInvoice[] }>(
       '/subscription/invoices'
     );
-    if (res.status === 404 || res.status === 501) {
+    if (import.meta.env.DEV && (res.status === 404 || res.status === 501)) {
       return { invoices: createIsolatedDevInvoices(subscriptionId), isDemoData: true };
     }
     if (res.error) throw new SubscriptionServiceError(res.error, res.status);
@@ -129,7 +133,7 @@ export const billingService = {
     const res = await authorizedBillingRequest<{ methods?: PaymentMethodSummary[] }>(
       '/subscription/payment-methods'
     );
-    if (res.status === 404 || res.status === 501) {
+    if (import.meta.env.DEV && (res.status === 404 || res.status === 501)) {
       return { methods: [fallbackMethod], isDemoData: true };
     }
     if (res.error) throw new SubscriptionServiceError(res.error, res.status);
@@ -157,20 +161,21 @@ export const billingService = {
       };
     }
 
-    if (res.error || !res.data?.checkoutUrl) {
+    const safeCheckoutUrl = sanitizeInfinitePayUrl(res.data?.checkoutUrl);
+    if (res.error || !safeCheckoutUrl) {
       return {
         ok: false,
         checkoutUrl: null,
         gatewayReference: null,
-        message: res.error || 'Não foi possível gerar o link de pagamento no momento.',
+        message: res.error || 'Não foi possível gerar o link seguro de pagamento no momento.',
       };
     }
 
     return {
       ok: true,
-      checkoutUrl: res.data.checkoutUrl,
-      gatewayReference: res.data.gatewayReference ?? null,
-      message: res.data.message || 'Link seguro de pagamento gerado.',
+      checkoutUrl: safeCheckoutUrl,
+      gatewayReference: res.data?.gatewayReference ?? null,
+      message: res.data?.message || 'Link seguro de pagamento gerado.',
     };
   },
 

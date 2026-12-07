@@ -44,7 +44,7 @@ interface AdminHeaderProps {
 }
 
 export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
-  const { user, logout } = useAdminAuth();
+  const { user, can, logout } = useAdminAuth();
   const {
     connection,
     notifications,
@@ -252,30 +252,36 @@ export function AdminHeader({ onOpenMobileMenu }: AdminHeaderProps) {
                 </div>
 
                 <div className="p-1.5 text-xs">
-                  <Link
-                    to="/admin/minha-loja"
-                    onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#D4D4D4] hover:bg-[#1E1E1E] hover:text-white"
-                  >
-                    <Store className="h-4 w-4 text-[#FFC800]" />
-                    Minha Loja
-                  </Link>
-                  <Link
-                    to="/admin/meu-plano"
-                    onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#D4D4D4] hover:bg-[#1E1E1E] hover:text-white"
-                  >
-                    <Crown className="h-4 w-4 text-[#FFC800]" />
-                    Meu Plano
-                  </Link>
-                  <Link
-                    to="/admin/configuracoes"
-                    onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#D4D4D4] hover:bg-[#1E1E1E] hover:text-white"
-                  >
-                    <Settings className="h-4 w-4 text-[#FFC800]" />
-                    Configurações
-                  </Link>
+                  {can('store', 'view') && (
+                    <Link
+                      to="/admin/minha-loja"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#D4D4D4] hover:bg-[#1E1E1E] hover:text-white"
+                    >
+                      <Store className="h-4 w-4 text-[#FFC800]" />
+                      Minha Loja
+                    </Link>
+                  )}
+                  {can('subscription', 'view') && (
+                    <Link
+                      to="/admin/meu-plano"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#D4D4D4] hover:bg-[#1E1E1E] hover:text-white"
+                    >
+                      <Crown className="h-4 w-4 text-[#FFC800]" />
+                      Meu Plano
+                    </Link>
+                  )}
+                  {can('settings', 'view') && (
+                    <Link
+                      to="/admin/configuracoes"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#D4D4D4] hover:bg-[#1E1E1E] hover:text-white"
+                    >
+                      <Settings className="h-4 w-4 text-[#FFC800]" />
+                      Configurações
+                    </Link>
+                  )}
                   <Link
                     to="/"
                     onClick={() => setProfileOpen(false)}

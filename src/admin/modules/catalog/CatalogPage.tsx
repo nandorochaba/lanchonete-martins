@@ -18,7 +18,7 @@ import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { useAdminStore } from '../../contexts/AdminStoreContext';
 import {
   uploadProductImageToStorage,
-  validateProductImageFile,
+  validateProductImageContent,
 } from '../../services/supabaseClient';
 import type { AdminCategory, AdminProduct } from '../../types';
 
@@ -131,7 +131,7 @@ export function CatalogPage() {
     setProdImageError(null);
     const file = e.target.files?.[0];
     if (!file) return;
-    const err = validateProductImageFile(file);
+    const err = await validateProductImageContent(file);
     if (err) {
       setProdImageError(err);
       return;

@@ -100,7 +100,10 @@ async function adminRequest<T>(
       const msg =
         (typeof data.error === 'string' && data.error) ||
         'Não foi possível concluir a operação. Tente novamente.';
-      if (res.status === 401) throw new AdminServiceError(msg, 'UNAUTHORIZED', 401);
+      if (res.status === 401) {
+        window.dispatchEvent(new CustomEvent('martins:admin-unauthorized'));
+        throw new AdminServiceError(msg, 'UNAUTHORIZED', 401);
+      }
       if (res.status === 403) throw new AdminServiceError(msg, 'FORBIDDEN', 403);
       if (res.status === 404) throw new AdminServiceError(msg, 'NOT_FOUND', 404);
       if (res.status === 409) throw new AdminServiceError(msg, 'CONFLICT', 409);
@@ -160,7 +163,7 @@ export const adminBackendClient = {
     });
   },
   updateOrderStatus(orderId: string, status: OrderStatus, note?: string) {
-    return adminRequest<{ ok: boolean }>(`/orders/${orderId}/status`, {
+    return adminRequest<{ ok: boolean }>(`/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'PATCH',
       body: { status, note },
     });
@@ -249,24 +252,24 @@ export const adminBackendClient = {
     });
   },
   connectWhatsAppInstance(channel: WhatsAppChannelKey) {
-    return adminRequest<WhatsAppQrPayload>(`/whatsapp/instances/${channel}/connect`, {
+    return adminRequest<WhatsAppQrPayload>(`/whatsapp/instances/${encodeURIComponent(channel)}/connect`, {
       method: 'POST',
     });
   },
   pollWhatsAppQr(channel: WhatsAppChannelKey) {
-    return adminRequest<WhatsAppQrPayload>(`/whatsapp/instances/${channel}/qr`, {
+    return adminRequest<WhatsAppQrPayload>(`/whatsapp/instances/${encodeURIComponent(channel)}/qr`, {
       method: 'GET',
     });
   },
   disconnectWhatsAppInstance(channel: WhatsAppChannelKey) {
     return adminRequest<{ ok: boolean; channel: WhatsAppChannelKey; connected: boolean }>(
-      `/whatsapp/instances/${channel}/disconnect`,
+      `/whatsapp/instances/${encodeURIComponent(channel)}/disconnect`,
       { method: 'POST' }
     );
   },
   saveCategory(cat: Omit<AdminCategory, 'id'> & { id?: string }) {
     if (cat.id) {
-      return adminRequest<{ ok: boolean }>(`/categories/${cat.id}`, {
+      return adminRequest<{ ok: boolean }>(`/categories/${encodeURIComponent(cat.id)}`, {
         method: 'PUT',
         body: cat,
       });
@@ -274,11 +277,11 @@ export const adminBackendClient = {
     return adminRequest<{ ok: boolean }>('/categories', { method: 'POST', body: cat });
   },
   deleteCategory(id: string) {
-    return adminRequest<{ ok: boolean }>(`/categories/${id}`, { method: 'DELETE' });
+    return adminRequest<{ ok: boolean }>(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
   saveProduct(prod: Omit<AdminProduct, 'id'> & { id?: string }) {
     if (prod.id) {
-      return adminRequest<{ ok: boolean }>(`/products/${prod.id}`, {
+      return adminRequest<{ ok: boolean }>(`/products/${encodeURIComponent(prod.id)}`, {
         method: 'PUT',
         body: prod,
       });
@@ -287,12 +290,12 @@ export const adminBackendClient = {
   },
   toggleProductAvailability(id: string) {
     return adminRequest<{ ok: boolean; is_available: boolean }>(
-      `/products/${id}/availability`,
+      `/products/${encodeURIComponent(id)}/availability`,
       { method: 'PATCH' }
     );
   },
   deleteProduct(id: string) {
-    return adminRequest<{ ok: boolean }>(`/products/${id}`, { method: 'DELETE' });
+    return adminRequest<{ ok: boolean }>(`/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
   saveInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'> & { id?: string }) {
     return adminRequest<{ ok: boolean }>('/inventory/items', { method: 'POST', body: item });
@@ -341,21 +344,21 @@ export const adminBackendClient = {
       active: boolean;
     }
   ) {
-    return adminRequest<{ ok: boolean; member?: AdminUser }>(`/team/${id}`, {
+    return adminRequest<{ ok: boolean; member?: AdminUser }>(`/team/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: member,
     });
   },
   deleteTeamMember(id: string) {
-    return adminRequest<{ ok: boolean; deleted_id: string }>(`/team/${id}`, {
+    return adminRequest<{ ok: boolean; deleted_id: string }>(`/team/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },
   toggleTeamMemberActive(id: string) {
-    return adminRequest<{ ok: boolean }>(`/team/${id}/toggle`, { method: 'PATCH' });
+    return adminRequest<{ ok: boolean }>(`/team/${encodeURIComponent(id)}/toggle`, { method: 'PATCH' });
   },
   resetTeamMemberPassword(id: string, password: string) {
-    return adminRequest<{ ok: boolean }>(`/team/${id}/password`, {
+    return adminRequest<{ ok: boolean }>(`/team/${encodeURIComponent(id)}/password`, {
       method: 'PATCH',
       body: { password },
     });

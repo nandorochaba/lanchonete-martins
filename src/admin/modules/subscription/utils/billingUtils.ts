@@ -1,3 +1,4 @@
+import { isSafeEmail, sanitizeExternalUrl } from '../../../../utils/urlSecurity';
 import type {
   InvoiceStatus,
   SubscriptionRecord,
@@ -388,8 +389,9 @@ export function buildSupportChannelUrl(
   support: SupportChannelConfig,
   context: { tenantName: string; planName: string; statusLabel: string }
 ): string | null {
-  if (support.supportUrl && /^https?:\/\//i.test(support.supportUrl.trim())) {
-    return support.supportUrl.trim();
+  const safeSupportUrl = sanitizeExternalUrl(support.supportUrl);
+  if (safeSupportUrl) {
+    return safeSupportUrl;
   }
   const digits = (support.whatsappPhone ?? '').replace(/\D/g, '');
   if (digits.length >= 10) {
@@ -397,9 +399,9 @@ export function buildSupportChannelUrl(
     const msg = `Olá, equipe ${support.providerName}! Preciso de suporte sobre a assinatura da conta "${context.tenantName}" (${context.planName} — status: ${context.statusLabel}).`;
     return `https://wa.me/${normalized}?text=${encodeURIComponent(msg)}`;
   }
-  if (support.email && support.email.includes('@')) {
+  if (isSafeEmail(support.email)) {
     const subject = `Suporte de Assinatura — ${context.tenantName}`;
-    return `mailto:${support.email.trim()}?subject=${encodeURIComponent(subject)}`;
+    return `mailto:${support.email!.trim()}?subject=${encodeURIComponent(subject)}`;
   }
   return null;
 }

@@ -1,4 +1,5 @@
 import type { Order } from '../types';
+import { sanitizeWhatsAppUrl } from '../utils/urlSecurity';
 
 const ORDERS_STORAGE_KEY = 'lanchonete_martins_local_orders_v2';
 const SAVE_PREF_KEY = 'lanchonete_martins_save_history_pref_v1';
@@ -57,10 +58,11 @@ function sanitizeOrderForStorage(order: Order): Order {
   const waBaseMatch = /^(https:\/\/wa\.me\/\d+)/i.exec(order.whatsappUrl);
   const safeWaUrl = waBaseMatch
     ? `${waBaseMatch[1]}?text=${encodeURIComponent(safeMessage)}`
-    : order.whatsappUrl.split('?')[0] ?? '';
+    : sanitizeWhatsAppUrl(order.whatsappUrl.split('?')[0]) ?? '';
 
   return {
     ...order,
+    items: order.items.map((item) => ({ ...item, notes: '' })),
     customer: {
       fullName: order.customer.fullName.trim().split(/\s+/)[0] || 'Cliente',
       phone: maskPhoneForStorage(order.customer.phone),

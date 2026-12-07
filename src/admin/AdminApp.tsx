@@ -8,7 +8,7 @@ import { AdminStoreProvider } from './contexts/AdminStoreContext';
 import { DashboardPage } from './modules/dashboard/DashboardPage';
 import { lazyAdminModule } from './modulePreload';
 import type { AdminModuleId } from './types';
-import { MODULE_LABELS } from './utils/permissions';
+import { getDefaultRouteForRole, MODULE_LABELS } from './utils/permissions';
 
 const OrdersPage = lazyAdminModule('/admin/pedidos');
 const KitchenPage = lazyAdminModule('/admin/cozinha');
@@ -59,7 +59,8 @@ function GuardedModule({
 }
 
 function AdminRoutes() {
-  const { isAuthenticated, isPasswordRecovery } = useAdminAuth();
+  const { user, isAuthenticated, isPasswordRecovery } = useAdminAuth();
+  const defaultRoute = user ? getDefaultRouteForRole(user.role) : '/admin';
 
   return (
     <Routes>
@@ -67,7 +68,7 @@ function AdminRoutes() {
         path="login"
         element={
           isAuthenticated && !isPasswordRecovery ? (
-            <Navigate to="/admin" replace />
+            <Navigate to={defaultRoute} replace />
           ) : (
             <AdminLoginPage />
           )

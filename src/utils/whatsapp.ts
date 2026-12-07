@@ -6,6 +6,7 @@ import type {
   DeliveryAddress,
   FulfillmentMode,
 } from '../types';
+import { sanitizeWhatsAppUrl } from './urlSecurity';
 
 export function formatDeliveryAddress(address: DeliveryAddress): string {
   const parts: string[] = [];
@@ -134,5 +135,5 @@ export function resolveOrderWhatsAppUrl(
     const replaced = order.whatsappUrl.replace(/^(https:\/\/wa\.me\/)\d+/i, `$1${cleanPhone}`);
     if (replaced !== order.whatsappUrl) return replaced;
   }
-  return order.whatsappUrl ?? '';
+  return sanitizeWhatsAppUrl(order.whatsappUrl) ?? '';
 }

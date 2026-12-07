@@ -10,7 +10,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'sub-test-'));
 try {
   // Compila utilitários e schema TypeScript com o esbuild local do projeto
   execSync(
-    `.\\node_modules\\.bin\\esbuild.cmd src/admin/modules/subscription/utils/billingUtils.ts src/admin/modules/subscription/schemas/subscriptionSchema.ts --outdir="${tmp}" --format=esm --platform=node`,
+    `.\\node_modules\\.bin\\esbuild.cmd src/admin/modules/subscription/utils/billingUtils.ts src/admin/modules/subscription/schemas/subscriptionSchema.ts --bundle --outdir="${tmp}" --format=esm --platform=node`,
     { stdio: 'pipe' }
   );
 

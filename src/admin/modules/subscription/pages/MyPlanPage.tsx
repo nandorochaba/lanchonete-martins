@@ -1,6 +1,11 @@
 import { AlertCircle, Crown, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import {
+  isValidUuid,
+  sanitizeGatewayToken,
+  sanitizeInfinitePayUrl,
+} from '../../../../utils/urlSecurity';
 import { useAdminStore } from '../../../contexts/AdminStoreContext';
 import { BillingAlert } from '../components/BillingAlert';
 import { ImportantInformationCard } from '../components/ImportantInformationCard';
@@ -61,17 +66,20 @@ export function MyPlanPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const returnCheckedRef = useRef(false);
 
-  // Ao retornar do checkout InfinitePay (?pagamento=retorno&fatura=...), valida oficialmente no servidor
+  // Ao retornar do checkout InfinitePay (?pagamento=retorno&fatura=...), valida parâmetros antes de consultar o servidor
   useEffect(() => {
     if (!subscription || returnCheckedRef.current) return;
     if (searchParams.get('pagamento') !== 'retorno') return;
-    const faturaId = searchParams.get('fatura');
-    if (!faturaId) return;
+    const faturaId = searchParams.get('fatura')?.trim() ?? '';
+    if (!isValidUuid(faturaId)) {
+      setSearchParams({}, { replace: true });
+      return;
+    }
 
     returnCheckedRef.current = true;
-    const transactionNsu = searchParams.get('transaction_nsu');
-    const slug = searchParams.get('slug');
-    const receiptUrl = searchParams.get('receipt_url');
+    const transactionNsu = sanitizeGatewayToken(searchParams.get('transaction_nsu'));
+    const slug = sanitizeGatewayToken(searchParams.get('slug'));
+    const receiptUrl = sanitizeInfinitePayUrl(searchParams.get('receipt_url'));
 
     setPaymentModalOpen(true);
     void billing.verifyInvoicePayment(faturaId, { transactionNsu, slug, receiptUrl });

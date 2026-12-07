@@ -40,20 +40,42 @@ const ALL_ACTIONS: PermissionAction[] = [
   'admin',
 ];
 
-function generateStrongPassword(): string {
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz';
+function cryptoRandomInt(maxExclusive: number): number {
+  const limit = Math.floor(0x1_0000_0000 / maxExclusive) * maxExclusive;
+  const buf = new Uint32Array(1);
+  let val = 0;
+  do {
+    window.crypto.getRandomValues(buf);
+    val = buf[0];
+  } while (val >= limit);
+  return val % maxExclusive;
+}
+
+function generateStrongPassword(length = 16): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
   const digits = '23456789';
-  const symbols = '!@#$';
-  const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
-  const raw = [
-    'Martins',
-    pick(digits),
-    pick(digits),
-    pick(letters),
-    pick(digits),
-    pick(symbols),
-  ].join('');
-  return raw;
+  const symbols = '!@#$%&*?';
+  const all = upper + lower + digits + symbols;
+
+  const chars: string[] = [
+    upper[cryptoRandomInt(upper.length)],
+    lower[cryptoRandomInt(lower.length)],
+    digits[cryptoRandomInt(digits.length)],
+    symbols[cryptoRandomInt(symbols.length)],
+  ];
+
+  while (chars.length < length) {
+    chars.push(all[cryptoRandomInt(all.length)]);
+  }
+
+  // Fisher-Yates criptograficamente seguro
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = cryptoRandomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+
+  return chars.join('');
 }
 
 export function TeamPage() {

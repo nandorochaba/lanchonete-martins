@@ -92,10 +92,12 @@ export function OrdersPage() {
 
   useEffect(() => {
     if (searchParams.get('novo') === '1') {
-      setNewOrderOpen(true);
+      if (can('orders', 'create')) {
+        setNewOrderOpen(true);
+      }
       setSearchParams({}, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, can]);
 
   const showFeedback = (text: string, isError = false) => {
     showFloatingToast(text, isError);

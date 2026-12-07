@@ -1,5 +1,5 @@
 import type { CreateOrderPayload, CreatedOrderResult } from '../types';
-import { resolveEdgeFunctionUrl } from '../utils/supabaseUrls';
+import { assertEdgeFunctionUrl, resolveEdgeFunctionUrl } from '../utils/supabaseUrls';
 
 export const API_BASE_URL = resolveEdgeFunctionUrl(
   import.meta.env.VITE_API_BASE_URL as string | undefined,
@@ -175,7 +175,8 @@ async function requestJson<T>(
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    const baseUrl = assertEdgeFunctionUrl(API_BASE_URL, 'VITE_API_BASE_URL');
+    const response = await fetch(`${baseUrl}${endpoint}`, {
       ...init,
       headers: {
         Accept: 'application/json',

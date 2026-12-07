@@ -18,6 +18,7 @@ import {
 } from '../services/orderHistoryService';
 import type { CartItem, CreatedOrderResult, FulfillmentMode, Order } from '../types';
 import { formatBRL } from '../utils/currency';
+import { sanitizeWhatsAppUrl } from '../utils/urlSecurity';
 import {
   buildCreateOrderPayload,
   generateIdempotencyKey,
@@ -288,8 +289,11 @@ export function CheckoutPage() {
           });
         }
       } else {
-        // Modo clássico: abre o link oficial do WhatsApp retornado pelo backend
-        window.open(result.whatsappUrl, '_blank', 'noopener,noreferrer');
+        // Modo clássico: abre exclusivamente URL HTTPS oficial do WhatsApp retornada pelo backend
+        const safeWaUrl = sanitizeWhatsAppUrl(result.whatsappUrl);
+        if (safeWaUrl) {
+          window.open(safeWaUrl, '_blank', 'noopener,noreferrer');
+        }
         showToast('Pedido registrado com sucesso!', {
           description: 'Encaminhe a mensagem no WhatsApp para confirmar com a lanchonete.',
         });

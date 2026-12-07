@@ -26,6 +26,7 @@ import {
   KITCHEN_DISPATCH_MODE,
 } from '../../../config/kitchenDispatchMode';
 import { formatPhoneInput } from '../../../utils/search';
+import { sanitizeWhatsAppInviteUrl } from '../../../utils/urlSecurity';
 import { AdminModal, ConfirmDialog } from '../../components/ui/AdminModal';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { useAdminStore } from '../../contexts/AdminStoreContext';
@@ -792,34 +793,40 @@ export function WhatsAppConnectionsPanel() {
               </div>
 
               {/* Link de convite compacto (somente após o grupo criado) */}
-              {hasSavedGroup && !isInitialLoading && kitchenConfig?.inviteUrl && (
-                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#242424] bg-[#111111] px-3.5 py-2.5">
-                  <Link2 className="h-3.5 w-3.5 shrink-0 text-[#22E06B]" />
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#CFCFCF]">
-                    {kitchenConfig.inviteUrl}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(kitchenConfig.inviteUrl ?? '');
-                      showFeedback('Link de convite copiado!');
-                    }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#16C75B]/15 px-2.5 py-1 text-[11px] font-bold text-[#22E06B] transition hover:bg-[#16C75B] hover:text-[#052911]"
-                  >
-                    <Copy className="h-3 w-3" />
-                    Copiar
-                  </button>
-                  <a
-                    href={kitchenConfig.inviteUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#2A2A2A] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:border-[#16C75B]"
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                    Abrir
-                  </a>
-                </div>
-              )}
+              {hasSavedGroup &&
+                !isInitialLoading &&
+                (() => {
+                  const safeInviteUrl = sanitizeWhatsAppInviteUrl(kitchenConfig?.inviteUrl);
+                  if (!safeInviteUrl) return null;
+                  return (
+                    <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#242424] bg-[#111111] px-3.5 py-2.5">
+                      <Link2 className="h-3.5 w-3.5 shrink-0 text-[#22E06B]" />
+                      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#CFCFCF]">
+                        {safeInviteUrl}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(safeInviteUrl);
+                          showFeedback('Link de convite copiado!');
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#16C75B]/15 px-2.5 py-1 text-[11px] font-bold text-[#22E06B] transition hover:bg-[#16C75B] hover:text-[#052911]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copiar
+                      </button>
+                      <a
+                        href={safeInviteUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#2A2A2A] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:border-[#16C75B]"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Abrir
+                      </a>
+                    </div>
+                  );
+                })()}
             </div>
 
             {/* Ações do balão */}

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { BRAND_FALLBACK_IMAGES } from '../../../../data/fallbackImages';
+import { sanitizeInfinitePayUrl } from '../../../../utils/urlSecurity';
 import type { UseBillingResult } from '../hooks/useBilling';
 import type {
   SubscriptionInvoice,
@@ -596,17 +597,21 @@ export function PaymentManagementModal({
                               {formatCurrencyBR(inv.amount)}
                             </span>
 
-                            {inv.receiptUrl && (
-                              <a
-                                href={inv.receiptUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-[#303030] bg-[#1E1E1E] px-3 py-1.5 text-xs font-bold text-white transition hover:border-[#FFC800]/60 hover:text-[#FFC800]"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                                Comprovante
-                              </a>
-                            )}
+                            {(() => {
+                              const safeReceipt = sanitizeInfinitePayUrl(inv.receiptUrl);
+                              if (!safeReceipt) return null;
+                              return (
+                                <a
+                                  href={safeReceipt}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#303030] bg-[#1E1E1E] px-3 py-1.5 text-xs font-bold text-white transition hover:border-[#FFC800]/60 hover:text-[#FFC800]"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                  Comprovante
+                                </a>
+                              );
+                            })()}
 
                             {canPay && (
                               <div className="flex items-center gap-2">
@@ -762,17 +767,21 @@ export function PaymentManagementModal({
                                   Confirmado em {formatDateBR(inv.paidAt)}
                                 </p>
                               )}
-                              {inv.receiptUrl && (
-                                <a
-                                  href={inv.receiptUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="mt-2.5 inline-flex items-center gap-1.5 font-bold text-[#FFC800] hover:underline"
-                                >
-                                  <ExternalLink className="h-3.5 w-3.5" />
-                                  Abrir comprovante de pagamento
-                                </a>
-                              )}
+                              {(() => {
+                                const safeReceipt = sanitizeInfinitePayUrl(inv.receiptUrl);
+                                if (!safeReceipt) return null;
+                                return (
+                                  <a
+                                    href={safeReceipt}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-2.5 inline-flex items-center gap-1.5 font-bold text-[#FFC800] hover:underline"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    Abrir comprovante de pagamento
+                                  </a>
+                                );
+                              })()}
                             </div>
                           )}
                         </div>

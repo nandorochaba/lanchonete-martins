@@ -47,6 +47,8 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+export const ADMIN_UNAUTHORIZED_EVENT = 'martins:admin-unauthorized';
+
 function parseValidRole(raw: unknown): AdminRole | null {
   if (raw === 'owner' || raw === 'manager' || raw === 'attendant' || raw === 'kitchen') {
     return raw;
@@ -54,19 +56,10 @@ function parseValidRole(raw: unknown): AdminRole | null {
   return null;
 }
 
-function detectRecoveryFromUrl(): boolean {
-  if (typeof window === 'undefined') return false;
-  const search = new URLSearchParams(window.location.search);
-  const hash = window.location.hash.toLowerCase();
-  return search.get('recuperar') === '1' || hash.includes('type=recovery');
-}
-
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AdminUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() =>
-    detectRecoveryFromUrl()
-  );
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
   const permissionMatrix: RolePermissionMatrix = DEFAULT_PERMISSION_MATRIX;
 
   const supabaseAuthReady = isSupabaseConfigured();
@@ -111,10 +104,17 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       try {
         if (client) {
           const { data } = await client.auth.getSession();
-          const sessionUser = data.session?.user;
-          if (active && sessionUser) {
-            const valid = applySessionUser(sessionUser);
-            if (!valid) {
+          if (active && data.session?.access_token) {
+            // Valida a sessão diretamente no servidor Supabase Auth (não confia apenas no cache local)
+            const { data: userRes, error: userErr } = await client.auth.getUser();
+            const verifiedUser = !userErr ? userRes.user : null;
+            if (active && verifiedUser) {
+              const valid = applySessionUser(verifiedUser);
+              if (!valid) {
+                await client.auth.signOut().catch(() => {});
+                setUser(null);
+              }
+            } else if (active) {
               await client.auth.signOut().catch(() => {});
               setUser(null);
             }
@@ -152,8 +152,17 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    const handleUnauthorized = () => {
+      if (!active) return;
+      void client.auth.signOut().catch(() => {});
+      setIsPasswordRecovery(false);
+      setUser(null);
+    };
+    window.addEventListener(ADMIN_UNAUTHORIZED_EVENT, handleUnauthorized);
+
     return () => {
       active = false;
+      window.removeEventListener(ADMIN_UNAUTHORIZED_EVENT, handleUnauthorized);
       subscription.subscription.unsubscribe();
     };
   }, []);

@@ -169,15 +169,19 @@ export async function fetchSubscription(options?: {
       signal: controller.signal,
     });
 
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
+      window.dispatchEvent(new CustomEvent('martins:admin-unauthorized'));
+      throw new SubscriptionServiceError('Sessão expirada. Faça login novamente.', 401);
+    }
+    if (res.status === 403) {
       throw new SubscriptionServiceError(
         'Você não tem permissão para acessar os dados desta assinatura.',
-        res.status
+        403
       );
     }
 
-    // Backend ainda não possui o endpoint /subscription publicado: usa estado isolado de dev
-    if (res.status === 404 || res.status === 501) {
+    // Apenas em desenvolvimento local sem backend publicado usa estado isolado de dev
+    if (import.meta.env.DEV && (res.status === 404 || res.status === 501)) {
       return createIsolatedDevSubscription(options?.tenantName, expectedTenantId);
     }
 
