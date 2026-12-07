@@ -217,6 +217,9 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.guard_last_active_owner() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.guard_last_active_owner() TO service_role;
+
 DROP TRIGGER IF EXISTS trg_guard_last_active_owner ON public.admin_profiles;
 CREATE TRIGGER trg_guard_last_active_owner
   BEFORE UPDATE OR DELETE ON public.admin_profiles
