@@ -2,6 +2,7 @@ import { AlertCircle, ArrowLeft, RefreshCw, SearchX } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { SearchBar } from '../components/home/SearchBar';
+import { AcaiBuilder } from '../components/products/AcaiBuilder';
 import { ProductCard } from '../components/products/ProductCard';
 import { useCatalog } from '../contexts/CatalogContext';
 import type { Category, Product } from '../types';
@@ -254,6 +255,13 @@ export function MenuPage({ onOpenProduct }: MenuPageProps) {
             )}
           </div>
         </div>
+      ) : activeCategory?.slug === 'acai' &&
+        !searchQuery.trim() &&
+        filteredProducts.length === 1 ? (
+        <AcaiBuilder
+          product={filteredProducts[0]}
+          categoryName={activeCategory.name}
+        />
       ) : (
         <div className="mt-7 space-y-10 animate-fade-in">
           {sections.map((section) => (

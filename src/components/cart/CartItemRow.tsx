@@ -54,14 +54,20 @@ export function CartItemRow({
         {/* Adicionais */}
         {item.selectedAddons.length > 0 && (
           <ul className="mt-1.5 space-y-0.5 text-[11px] text-[#B5B5B5]">
-            {item.selectedAddons.map((addon) => (
-              <li key={addon.id} className="flex items-center justify-between gap-2">
-                <span className="truncate">+ {addon.name}</span>
-                <span className="shrink-0 tabular-nums text-[#D4D4D4]">
-                  {formatBRL(addon.price)}
-                </span>
-              </li>
-            ))}
+            {item.selectedAddons.map((addon) => {
+              const qty = Math.max(1, addon.quantity || 1);
+              return (
+                <li key={addon.id} className="flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    + {qty > 1 ? `${qty}x ` : ''}
+                    {addon.name}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-[#D4D4D4]">
+                    {formatBRL(addon.price * qty)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
 

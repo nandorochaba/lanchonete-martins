@@ -58,7 +58,9 @@ export function CategoryCard({
         </span>
 
         <span className="mt-0.5 text-[11px] text-[#8E8E8E]">
-          {itemCount} {itemCount === 1 ? 'opção' : 'opções'}
+          {category.slug === 'acai'
+            ? 'Monte do seu jeito'
+            : `${itemCount} ${itemCount === 1 ? 'opção' : 'opções'}`}
         </span>
 
         {/* Linha amarela de assinatura da referência */}

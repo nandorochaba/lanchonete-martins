@@ -566,7 +566,8 @@ export function CatalogPage() {
                         Grupo: {grp.name}
                       </p>
                       <span className="rounded-full border border-[#2E2E2E] bg-[#111111] px-2.5 py-0.5 text-[11px] text-[#CFCFCF]">
-                        Mín: {grp.minSelection} • Máx: {grp.maxSelection} •{' '}
+                        Mín: {grp.minSelection} • Máx:{' '}
+                        {grp.maxSelection === null ? 'Sem limite' : grp.maxSelection} •{' '}
                         {grp.isRequired ? 'Obrigatório' : 'Opcional'}
                       </span>
                     </div>

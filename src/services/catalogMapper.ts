@@ -170,10 +170,21 @@ function mapRestaurant(
 }
 
 function inferSubcategory(categorySlug: string, productSlug: string): string | undefined {
-  if (categorySlug !== 'caldos-vitaminas-sucos') return undefined;
-  if (productSlug.startsWith('caldo-')) return 'Caldos';
-  if (productSlug.startsWith('vitamina-')) return 'Vitaminas';
-  if (productSlug.startsWith('suco-')) return 'Sucos Naturais';
+  if (categorySlug === 'caldos-vitaminas-sucos') {
+    if (productSlug.startsWith('caldo-')) return 'Caldos';
+    if (productSlug.startsWith('vitamina-')) return 'Vitaminas';
+    if (productSlug.startsWith('suco-')) return 'Sucos Naturais';
+    return undefined;
+  }
+
+  if (categorySlug === 'salgados') {
+    if (productSlug.startsWith('pastel')) return 'Pastéis Fritos na Hora';
+    if (productSlug.startsWith('coxinha-')) return 'Coxinhas';
+    if (productSlug.startsWith('enroladinho-')) return 'Enroladinho';
+    if (productSlug.startsWith('espetinho-')) return 'Espetinho';
+    return undefined;
+  }
+
   return undefined;
 }
 
@@ -271,7 +282,10 @@ function mapProduct(
     featuredOrder: featuredIndex >= 0 ? featuredIndex + 1 : undefined,
     preparationTimeMinutes: raw.preparation_time_minutes,
     requiresOptionSelection,
-    optionsGroupLabel: 'Escolha o tamanho / opção',
+    optionsGroupLabel:
+      raw.slug === 'acai' || categorySlug === 'acai'
+        ? '1. Escolha o tamanho'
+        : 'Escolha o tamanho / opção',
     options,
     addonGroups,
     sortOrder: raw.display_order,

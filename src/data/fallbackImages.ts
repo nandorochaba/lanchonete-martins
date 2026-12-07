@@ -19,6 +19,8 @@ export const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
   'caldos-vitaminas-sucos': '/images/categories/cat-vitaminas-sucos.webp',
   'hamburgueres-artesanais': '/images/products/hamburguer-bacon-supreme.webp',
   'tapiocas-doces': '/images/products/tapioca-morango-dos-sonhos.webp',
+  'tapiocas-salgadas': '/images/categories/cat-tapiocas-salgadas.webp',
+  salgados: '/images/categories/cat-salgados.webp',
   'porcoes-picadinhos': '/images/products/porcao-batata-especial-martins.webp',
 };
 
@@ -78,6 +80,35 @@ export const PRODUCT_FALLBACK_IMAGES: Record<string, string> = {
   'morango-encantado': '/images/products/tapioca-morango-encantado.webp',
   'choco-martins': '/images/products/tapioca-choco-martins.webp',
   'nuvem-doce': '/images/products/tapioca-nuvem-doce.webp',
+
+  // Tapiocas salgadas
+  'tapioca-salgada-queijuda': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-tres-queijos': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-calabresa-cremosa': '/images/products/tapioca-salgada-carne.webp',
+  'tapioca-salgada-calabresa-mineira': '/images/products/tapioca-salgada-carne.webp',
+  'tapioca-salgada-frango-cremoso': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-frango-com-queijo': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-mista': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-sertaneja': '/images/products/tapioca-salgada-carne.webp',
+  'tapioca-salgada-carne-de-sol': '/images/products/tapioca-salgada-carne.webp',
+  'tapioca-salgada-calabresuda': '/images/products/tapioca-salgada-carne.webp',
+  'tapioca-salgada-presuntinho': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-caipirinha': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-ovo-com-queijo': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-omelete': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-manteiguinha': '/images/products/tapioca-salgada-queijo.webp',
+  'tapioca-salgada-martins-especial': '/images/products/tapioca-salgada-carne.webp',
+
+  // Salgados
+  'pastel-carne-moida': '/images/products/salgado-pastel.webp',
+  'pastel-queijo': '/images/products/salgado-pastel.webp',
+  'pastel-presunto-queijo': '/images/products/salgado-pastel.webp',
+  pastelao: '/images/products/salgado-pastel.webp',
+  'coxinha-frango-catupiry': '/images/products/salgado-coxinha.webp',
+  'coxinha-costela-desfiada': '/images/products/salgado-coxinha.webp',
+  'coxinha-frango-desfiado': '/images/products/salgado-coxinha.webp',
+  'enroladinho-salsicha': '/images/products/salgado-enroladinho.webp',
+  'espetinho-frango': '/images/products/salgado-espetinho.webp',
 
   // Porções e picadinhos
   'coracao-do-martins': '/images/products/porcao-coracao-do-martins.webp',

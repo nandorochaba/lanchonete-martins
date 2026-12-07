@@ -294,7 +294,10 @@ export async function fetchLiveCatalogForAdmin(): Promise<{
             productId: g.product_id,
             name: g.name,
             minSelection: Number(g.min_selection ?? 0),
-            maxSelection: Number(g.max_selection ?? 1),
+            maxSelection:
+              g.max_selection === null || g.max_selection === undefined
+                ? null
+                : Number(g.max_selection),
             isRequired: Boolean(g.is_required),
             displayOrder: g.display_order,
             isActive: true,

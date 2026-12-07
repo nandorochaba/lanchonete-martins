@@ -356,7 +356,7 @@ export interface AdminAddonGroup {
   productId: string;
   name: string;
   minSelection: number;
-  maxSelection: number;
+  maxSelection: number | null;
   isRequired: boolean;
   displayOrder: number;
   isActive: boolean;

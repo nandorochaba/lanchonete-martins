@@ -142,7 +142,7 @@ export function ProductCard({
             mustOpenModal ? (
               <>
                 <SlidersHorizontal className="h-4 w-4 shrink-0" />
-                <span>Escolher opções</span>
+                <span>{product.slug === 'acai' ? 'Montar meu Açaí' : 'Escolher opções'}</span>
               </>
             ) : (
               <>

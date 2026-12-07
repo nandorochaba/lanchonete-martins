@@ -475,8 +475,11 @@ export function CheckoutPage() {
                       {item.selectedOption && ` (${item.selectedOption.label})`}
                     </p>
                     {item.selectedAddons.length > 0 && (
-                      <p className="truncate text-[11px] text-[#9A9A9A]">
-                        + {item.selectedAddons.map((a) => a.name).join(', ')}
+                      <p className="line-clamp-2 text-[11px] text-[#9A9A9A]">
+                        +{' '}
+                        {item.selectedAddons
+                          .map((a) => `${a.quantity > 1 ? `${a.quantity}x ` : ''}${a.name}`)
+                          .join(', ')}
                       </p>
                     )}
                   </div>

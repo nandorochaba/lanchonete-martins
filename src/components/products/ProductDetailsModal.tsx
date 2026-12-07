@@ -52,7 +52,7 @@ export function ProductDetailsModal({
   );
 
   const [selectedOption, setSelectedOption] = useState<ProductOption | null>(null);
-  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
+  const [addonQuantities, setAddonQuantities] = useState<Record<string, number>>({});
   const [notes, setNotes] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [validationMessage, setValidationMessage] = useState<string | null>(null);
@@ -62,12 +62,16 @@ export function ProductDetailsModal({
 
     if (editingItem && editingItem.productId === product.id) {
       setSelectedOption(editingItem.selectedOption);
-      setSelectedAddonIds(editingItem.selectedAddons.map((addon) => addon.id));
+      const restored: Record<string, number> = {};
+      for (const addon of editingItem.selectedAddons) {
+        restored[addon.id] = Math.max(1, addon.quantity || 1);
+      }
+      setAddonQuantities(restored);
       setNotes(editingItem.notes);
       setQuantity(editingItem.quantity);
     } else {
       setSelectedOption(null);
-      setSelectedAddonIds([]);
+      setAddonQuantities({});
       setNotes('');
       setQuantity(1);
     }
@@ -77,10 +81,18 @@ export function ProductDetailsModal({
   if (!product) return null;
 
   const category = getCategoryById(product.categoryId);
+  const isAcaiBuilder = product.slug === 'acai' || category?.slug === 'acai';
   const requiresOption = Boolean(product.requiresOptionSelection && availableOptions.length > 0);
+
   const selectedAddons = allAvailableAddons
-    .filter((addon) => selectedAddonIds.includes(addon.id))
-    .map((addon) => ({ ...addon, quantity: 1 }));
+    .filter((addon) => (addonQuantities[addon.id] ?? 0) > 0)
+    .map((addon) => ({ ...addon, quantity: Math.max(1, addonQuantities[addon.id] ?? 1) }));
+
+  const selectedAddonIds = selectedAddons.map((addon) => addon.id);
+  const totalAddonsCount = selectedAddons.reduce((sum, addon) => sum + addon.quantity, 0);
+  const addonsSubtotal = roundMoney(
+    selectedAddons.reduce((sum, addon) => sum + addon.price * addon.quantity, 0)
+  );
 
   const addonValidation = validateAddonGroupSelections(
     availableAddonGroups,
@@ -95,14 +107,19 @@ export function ProductDetailsModal({
     (!requiresOption || Boolean(selectedOption)) &&
     addonValidation.valid;
 
-  function handleToggleAddon(addonId: string, group: AddonGroup) {
-    setSelectedAddonIds((prev) => {
-      if (prev.includes(addonId)) {
-        return prev.filter((id) => id !== addonId);
+  function handleChangeAddonQuantity(addonId: string, nextQty: number, group: AddonGroup) {
+    setAddonQuantities((prev) => {
+      const clamped = Math.max(0, Math.min(10, nextQty));
+      const currentQty = prev[addonId] ?? 0;
+
+      if (clamped === 0) {
+        const next = { ...prev };
+        delete next[addonId];
+        return next;
       }
 
-      if (group.maxSelection !== null) {
-        const countInGroup = group.addons.filter((a) => prev.includes(a.id)).length;
+      if (currentQty === 0 && group.maxSelection !== null) {
+        const countInGroup = group.addons.filter((a) => (prev[a.id] ?? 0) > 0).length;
         if (countInGroup >= group.maxSelection) {
           showToast(`Limite de ${group.maxSelection} itens em "${group.name}".`, {
             variant: 'info',
@@ -112,7 +129,7 @@ export function ProductDetailsModal({
       }
 
       setValidationMessage(null);
-      return [...prev, addonId];
+      return { ...prev, [addonId]: clamped };
     });
   }
 
@@ -265,9 +282,10 @@ export function ProductDetailsModal({
                 ) : (
                   <span className="font-display text-xl font-extrabold tabular-nums text-[#FFC400]">
                     {formatBRL(unitPrice)}
-                    {selectedAddons.length > 0 && (
+                    {totalAddonsCount > 0 && (
                       <span className="ml-2 text-xs font-medium text-[#A5A5A5]">
-                        (com adicionais)
+                        (com {totalAddonsCount}{' '}
+                        {totalAddonsCount === 1 ? 'adicional' : 'adicionais'})
                       </span>
                     )}
                   </span>
@@ -287,8 +305,9 @@ export function ProductDetailsModal({
                     setValidationMessage(null);
                   }}
                   addonGroups={availableAddonGroups}
-                  selectedAddonIds={selectedAddonIds}
-                  onToggleAddon={handleToggleAddon}
+                  addonQuantities={addonQuantities}
+                  onChangeAddonQuantity={handleChangeAddonQuantity}
+                  showNumberedSteps={isAcaiBuilder}
                 />
               </div>
             )}
@@ -310,7 +329,7 @@ export function ProductDetailsModal({
                   className="inline-flex items-center gap-2 text-sm font-bold text-white"
                 >
                   <MessageSquareText className="h-4 w-4 text-[#FFC400]" />
-                  Alguma observação sobre este item?
+                  {isAcaiBuilder ? '3. Observações' : 'Alguma observação sobre este item?'}
                 </label>
                 <span className="text-[11px] text-[#8A8A8A]">
                   {notes.length}/200
@@ -322,13 +341,54 @@ export function ProductDetailsModal({
                 maxLength={200}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ex.: Sem cebola, sem tomate, separar molho..."
+                placeholder={
+                  isAcaiBuilder
+                    ? 'Ex.: Sem granola por cima, mandar leite condensado separado...'
+                    : 'Ex.: Sem cebola, sem tomate, separar molho...'
+                }
                 className="mt-2 w-full resize-none rounded-xl border border-[#303030] bg-[#181818] px-3.5 py-2.5 text-sm text-white placeholder-[#7F7F7F] transition focus:border-[#FFC400] focus:outline-none"
               />
               <p className="mt-1.5 text-[11px] text-[#8E8E8E]">
                 As observações são encaminhadas à cozinha e não alteram o preço automaticamente.
               </p>
             </div>
+
+            {/* Resumo ao vivo do Valor Total para itens personalizáveis (Monte seu Açaí) */}
+            {(availableOptions.length > 0 || availableAddonGroups.length > 0) && (
+              <div className="rounded-2xl border border-[#FFC400]/30 bg-[#181818] p-4">
+                <div className="space-y-1.5 text-xs">
+                  {requiresOption && (
+                    <div className="flex items-center justify-between text-[#CFCFCF]">
+                      <span>Tamanho</span>
+                      <span className="font-bold text-white">
+                        {selectedOption
+                          ? `${selectedOption.label} (${formatBRL(selectedOption.price)})`
+                          : 'Não selecionado'}
+                      </span>
+                    </div>
+                  )}
+                  {availableAddonGroups.length > 0 && (
+                    <div className="flex items-center justify-between text-[#CFCFCF]">
+                      <span>Adicionais ({totalAddonsCount})</span>
+                      <span className="font-bold tabular-nums text-white">
+                        {addonsSubtotal > 0 ? `+ ${formatBRL(addonsSubtotal)}` : 'R$ 0,00'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-3 flex items-baseline justify-between border-t border-[#2A2A2A] pt-2.5">
+                  <span className="font-display text-xs font-extrabold uppercase tracking-wider text-[#FFC400]">
+                    Valor Total
+                  </span>
+                  <span className="font-display text-xl font-extrabold tabular-nums text-[#FFC400]">
+                    {requiresOption && !selectedOption
+                      ? formatBRL(addonsSubtotal)
+                      : formatBRL(totalPrice)}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
