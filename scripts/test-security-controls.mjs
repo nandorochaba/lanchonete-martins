@@ -20,6 +20,10 @@ const bundleCode = `
     isValidUuid,
     isSafeEmail,
   } from './src/utils/urlSecurity.ts';
+  export {
+    ADMIN_SESSION_AWAY_TIMEOUT_MS,
+    isAdminLastActiveExpired,
+  } from './src/admin/utils/sessionTimeout.ts';
 `;
 
 const tmpOut = path.join(process.cwd(), 'scripts', '_sec_test_bundle.mjs');
@@ -101,5 +105,18 @@ const supabaseClientSrc = fs.readFileSync(path.join(process.cwd(), 'src/admin/se
 assert.ok(supabaseClientSrc.includes('MIME_TO_EXT'), 'Upload deve derivar extensão apenas do MIME validado');
 assert.ok(supabaseClientSrc.includes('matchesImageMagicBytes'), 'Upload deve validar magic bytes');
 assert.ok(supabaseClientSrc.includes('upsert: false'), 'Upload não deve sobrescrever arquivos existentes');
+
+// 5. Testes da expiração de sessão administrativa após 1 hora fora do painel (fail-closed)
+const ONE_HOUR = 60 * 60 * 1000;
+assert.equal(mod.ADMIN_SESSION_AWAY_TIMEOUT_MS, ONE_HOUR, 'Timeout da sessão admin deve ser exatamente 1 hora');
+const now = 1_800_000_000_000;
+assert.equal(mod.isAdminLastActiveExpired(null, now), true, 'Ausência de carimbo deve expirar (fail-closed)');
+assert.equal(mod.isAdminLastActiveExpired('', now), true, 'String vazia deve expirar');
+assert.equal(mod.isAdminLastActiveExpired('abc', now), true, 'Carimbo corrompido deve expirar');
+assert.equal(mod.isAdminLastActiveExpired('0', now), true, 'Zero deve expirar');
+assert.equal(mod.isAdminLastActiveExpired(String(now + 10 * 60 * 1000), now), true, 'Carimbo muito no futuro deve expirar');
+assert.equal(mod.isAdminLastActiveExpired(String(now - (ONE_HOUR - 1000)), now), false, '59m59s fora deve manter sessão válida');
+assert.equal(mod.isAdminLastActiveExpired(String(now - ONE_HOUR), now), true, 'Exatamente 1h fora deve expirar sessão');
+assert.equal(mod.isAdminLastActiveExpired(String(now - (ONE_HOUR + 60_000)), now), true, '1h01m fora deve expirar sessão');
 
 console.log('ALL LOCAL FRONTEND SECURITY CONTROLS TESTS PASSED (100%)!');

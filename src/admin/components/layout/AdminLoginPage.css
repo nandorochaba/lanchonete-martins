@@ -86,22 +86,22 @@
   right: 50%;
 }
 
-.martins-auth-form-box--whatsapp {
+.martins-auth-form-box--primary {
   visibility: visible;
   pointer-events: auto;
 }
 
-.martins-auth-card.is-active .martins-auth-form-box--whatsapp {
+.martins-auth-card.is-active .martins-auth-form-box--primary {
   visibility: hidden;
   pointer-events: none;
 }
 
-.martins-auth-form-box--password {
+.martins-auth-form-box--secondary {
   visibility: hidden;
   pointer-events: none;
 }
 
-.martins-auth-card.is-active .martins-auth-form-box--password {
+.martins-auth-card.is-active .martins-auth-form-box--secondary {
   visibility: visible;
   pointer-events: auto;
 }
@@ -218,6 +218,17 @@
   background: #161616;
   border-color: #ffc800;
   box-shadow: 0 0 0 3px rgba(255, 200, 0, 0.14);
+}
+
+/* Mantém a identidade escura da plataforma mesmo com preenchimento automático do navegador */
+.martins-auth-input:-webkit-autofill,
+.martins-auth-input:-webkit-autofill:hover,
+.martins-auth-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #ffffff;
+  caret-color: #ffffff;
+  -webkit-box-shadow: 0 0 0 1000px #1b1b1b inset;
+  box-shadow: 0 0 0 1000px #1b1b1b inset;
+  transition: background-color 9999s ease-in-out 0s;
 }
 
 .martins-auth-input--otp {
@@ -386,6 +397,12 @@
   border: 1px solid rgba(22, 199, 91, 0.35);
   background: rgba(22, 199, 91, 0.13);
   color: #bbf7d0;
+}
+
+.martins-auth-alert--warning {
+  border: 1px solid rgba(255, 200, 0, 0.35);
+  background: rgba(255, 200, 0, 0.11);
+  color: #fde68a;
 }
 
 /* Selo de segurança discreto no rodapé do formulário */

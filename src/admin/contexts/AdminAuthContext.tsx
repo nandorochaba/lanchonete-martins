@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -18,12 +19,19 @@ import {
   hasPermission,
   type RolePermissionMatrix,
 } from '../utils/permissions';
+import {
+  ADMIN_LAST_ACTIVE_STORAGE_KEY,
+  clearAdminLastActiveAt,
+  hasAdminSessionTimedOut,
+  touchAdminLastActiveAt,
+} from '../utils/sessionTimeout';
 
 interface AdminAuthContextValue {
   user: AdminUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   isPasswordRecovery: boolean;
+  sessionExpiredMessage: string | null;
   supabaseAuthReady: boolean;
   permissionMatrix: RolePermissionMatrix;
   can: (module: AdminModuleId, action: PermissionAction) => boolean;
@@ -35,10 +43,16 @@ interface AdminAuthContextValue {
   requestPasswordReset: (email: string) => Promise<{ error: string | null }>;
   updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
   clearPasswordRecovery: () => void;
+  clearSessionExpiredMessage: () => void;
   logout: () => Promise<void>;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextValue | undefined>(undefined);
+
+const SESSION_EXPIRED_NOTICE =
+  'Sua sessão expirou após 1 hora fora do painel. Faça login novamente com seu e-mail e senha.';
+const ACTIVE_HEARTBEAT_INTERVAL_MS = 60 * 1000;
+const ACTIVITY_THROTTLE_MS = 30 * 1000;
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -56,13 +70,35 @@ function parseValidRole(raw: unknown): AdminRole | null {
   return null;
 }
 
+async function signOutSupabaseSafely(): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+  try {
+    await client.auth.signOut();
+  } catch {
+    await client.auth.signOut({ scope: 'local' }).catch(() => {});
+  }
+}
+
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AdminUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
+  const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null);
+  const freshLoginInProgressRef = useRef(false);
   const permissionMatrix: RolePermissionMatrix = DEFAULT_PERMISSION_MATRIX;
 
   const supabaseAuthReady = isSupabaseConfigured();
+
+  const expireSessionByTimeout = useCallback(async (showNotice = true) => {
+    clearAdminLastActiveAt();
+    await signOutSupabaseSafely();
+    setIsPasswordRecovery(false);
+    setUser(null);
+    if (showNotice) {
+      setSessionExpiredMessage(SESSION_EXPIRED_NOTICE);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -105,17 +141,27 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         if (client) {
           const { data } = await client.auth.getSession();
           if (active && data.session?.access_token) {
+            // Se passou >= 1 hora fora do painel (ou não há carimbo válido), revoga a sessão
+            if (!freshLoginInProgressRef.current && hasAdminSessionTimedOut()) {
+              await expireSessionByTimeout(true);
+              return;
+            }
+
             // Valida a sessão diretamente no servidor Supabase Auth (não confia apenas no cache local)
             const { data: userRes, error: userErr } = await client.auth.getUser();
             const verifiedUser = !userErr ? userRes.user : null;
             if (active && verifiedUser) {
               const valid = applySessionUser(verifiedUser);
-              if (!valid) {
-                await client.auth.signOut().catch(() => {});
+              if (valid) {
+                touchAdminLastActiveAt();
+              } else {
+                clearAdminLastActiveAt();
+                await signOutSupabaseSafely();
                 setUser(null);
               }
             } else if (active) {
-              await client.auth.signOut().catch(() => {});
+              clearAdminLastActiveAt();
+              await signOutSupabaseSafely();
               setUser(null);
             }
           }
@@ -137,6 +183,8 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       if (!active) return;
 
       if (event === 'PASSWORD_RECOVERY') {
+        touchAdminLastActiveAt();
+        setSessionExpiredMessage(null);
         setIsPasswordRecovery(true);
       }
 
@@ -145,16 +193,33 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // Garante que uma sessão restaurada/renovada em background não burle o timeout de 1 hora
+      if (
+        event !== 'PASSWORD_RECOVERY' &&
+        !freshLoginInProgressRef.current &&
+        hasAdminSessionTimedOut()
+      ) {
+        void expireSessionByTimeout(true);
+        return;
+      }
+
       const valid = applySessionUser(session.user);
-      if (!valid) {
-        void client.auth.signOut().catch(() => {});
+      if (valid) {
+        if (freshLoginInProgressRef.current) {
+          touchAdminLastActiveAt();
+          setSessionExpiredMessage(null);
+        }
+      } else {
+        clearAdminLastActiveAt();
+        void signOutSupabaseSafely();
         setUser(null);
       }
     });
 
     const handleUnauthorized = () => {
       if (!active) return;
-      void client.auth.signOut().catch(() => {});
+      clearAdminLastActiveAt();
+      void signOutSupabaseSafely();
       setIsPasswordRecovery(false);
       setUser(null);
     };
@@ -165,7 +230,99 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(ADMIN_UNAUTHORIZED_EVENT, handleUnauthorized);
       subscription.subscription.unsubscribe();
     };
-  }, []);
+  }, [expireSessionByTimeout]);
+
+  // Monitora presença no painel: congela o carimbo ao sair/fechar e exige login se voltar após >= 1 hora
+  useEffect(() => {
+    if (!user) return;
+
+    let lastTouchMs = Date.now();
+    touchAdminLastActiveAt(lastTouchMs);
+
+    const touchIfVisible = (force = false) => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      // Protege contra suspensão do SO / congelamento de aba no celular: nunca renova se já passou >= 1h
+      if (hasAdminSessionTimedOut(now)) {
+        void expireSessionByTimeout(true);
+        return;
+      }
+      if (force || now - lastTouchMs >= ACTIVITY_THROTTLE_MS) {
+        lastTouchMs = now;
+        touchAdminLastActiveAt(now);
+      }
+    };
+
+    const verifyNotExpiredOrTouch = () => {
+      const now = Date.now();
+      if (hasAdminSessionTimedOut(now)) {
+        void expireSessionByTimeout(true);
+        return;
+      }
+      lastTouchMs = now;
+      touchAdminLastActiveAt(now);
+    };
+
+    const handleActivity = () => {
+      touchIfVisible(false);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        // Registra o instante exato em que o usuário saiu/minimizou o painel
+        const now = Date.now();
+        lastTouchMs = now;
+        touchAdminLastActiveAt(now);
+        return;
+      }
+      // Ao voltar ao painel, verifica se ficou ausente por 1 hora ou mais
+      verifyNotExpiredOrTouch();
+    };
+
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        verifyNotExpiredOrTouch();
+      }
+    };
+
+    const handlePageHide = () => {
+      // Registra o instante exato em que a aba/navegador foi fechado
+      touchAdminLastActiveAt(Date.now());
+    };
+
+    const handleStorageSync = (event: StorageEvent) => {
+      if (event.key === ADMIN_LAST_ACTIVE_STORAGE_KEY && event.newValue === null) {
+        setUser(null);
+      }
+    };
+
+    const heartbeatId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        verifyNotExpiredOrTouch();
+      }
+    }, ACTIVE_HEARTBEAT_INTERVAL_MS);
+
+    window.addEventListener('pointerdown', handleActivity, { passive: true });
+    window.addEventListener('keydown', handleActivity, { passive: true });
+    window.addEventListener('touchstart', handleActivity, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    window.addEventListener('storage', handleStorageSync);
+
+    return () => {
+      window.clearInterval(heartbeatId);
+      window.removeEventListener('pointerdown', handleActivity);
+      window.removeEventListener('keydown', handleActivity);
+      window.removeEventListener('touchstart', handleActivity);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+      window.removeEventListener('storage', handleStorageSync);
+    };
+  }, [user, expireSessionByTimeout]);
 
   const loginWithSupabase = useCallback(async (email: string, password: string) => {
     const client = getSupabaseClient();
@@ -175,32 +332,40 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    const { data, error } = await client.auth.signInWithPassword({
-      email: email.trim().toLowerCase(),
-      password,
-    });
+    freshLoginInProgressRef.current = true;
+    try {
+      const { data, error } = await client.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
 
-    if (error) {
-      const msg = error.message.toLowerCase();
-      if (msg.includes('invalid login credentials')) {
-        return { error: 'E-mail ou senha incorretos. Confira seus dados e tente novamente.' };
+      if (error) {
+        const msg = error.message.toLowerCase();
+        if (msg.includes('invalid login credentials')) {
+          return { error: 'E-mail ou senha incorretos. Confira seus dados e tente novamente.' };
+        }
+        if (msg.includes('banned') || msg.includes('disabled')) {
+          return { error: 'Este acesso foi desativado. Fale com o proprietário da lanchonete.' };
+        }
+        return { error: 'Não foi possível entrar agora. Verifique sua conexão e tente novamente.' };
       }
-      if (msg.includes('banned') || msg.includes('disabled')) {
-        return { error: 'Este acesso foi desativado. Fale com o proprietário da lanchonete.' };
+
+      const role = parseValidRole(data.user?.app_metadata?.role);
+      if (!role) {
+        clearAdminLastActiveAt();
+        await signOutSupabaseSafely();
+        return {
+          error: 'Esta conta não tem permissão para acessar o painel da Lanchonete Martins.',
+        };
       }
-      return { error: 'Não foi possível entrar agora. Verifique sua conexão e tente novamente.' };
-    }
 
-    const role = parseValidRole(data.user?.app_metadata?.role);
-    if (!role) {
-      await client.auth.signOut().catch(() => {});
-      return {
-        error: 'Esta conta não tem permissão para acessar o painel da Lanchonete Martins.',
-      };
+      touchAdminLastActiveAt();
+      setSessionExpiredMessage(null);
+      setIsPasswordRecovery(false);
+      return { error: null };
+    } finally {
+      freshLoginInProgressRef.current = false;
     }
-
-    setIsPasswordRecovery(false);
-    return { error: null };
   }, []);
 
   const requestWhatsAppOtp = useCallback(async (identifier: string) => {
@@ -233,27 +398,35 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    const { data, error } = await client.auth.verifyOtp({
-      token_hash: res.tokenHash,
-      type: 'magiclink',
-    });
+    freshLoginInProgressRef.current = true;
+    try {
+      const { data, error } = await client.auth.verifyOtp({
+        token_hash: res.tokenHash,
+        type: 'magiclink',
+      });
 
-    if (error || !data?.user) {
-      return {
-        error: 'Não foi possível validar sua sessão agora. Solicite um novo código e tente novamente.',
-      };
+      if (error || !data?.user) {
+        return {
+          error: 'Não foi possível validar sua sessão agora. Solicite um novo código e tente novamente.',
+        };
+      }
+
+      const role = parseValidRole(data.user.app_metadata?.role);
+      if (!role) {
+        clearAdminLastActiveAt();
+        await signOutSupabaseSafely();
+        return {
+          error: 'Esta conta não tem permissão para acessar o painel da Lanchonete Martins.',
+        };
+      }
+
+      touchAdminLastActiveAt();
+      setSessionExpiredMessage(null);
+      setIsPasswordRecovery(false);
+      return { error: null };
+    } finally {
+      freshLoginInProgressRef.current = false;
     }
-
-    const role = parseValidRole(data.user.app_metadata?.role);
-    if (!role) {
-      await client.auth.signOut().catch(() => {});
-      return {
-        error: 'Esta conta não tem permissão para acessar o painel da Lanchonete Martins.',
-      };
-    }
-
-    setIsPasswordRecovery(false);
-    return { error: null };
   }, []);
 
   const requestPasswordReset = useCallback(async (email: string) => {
@@ -293,6 +466,8 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       };
     }
 
+    touchAdminLastActiveAt();
+    setSessionExpiredMessage(null);
     setIsPasswordRecovery(false);
     return { error: null };
   }, []);
@@ -301,11 +476,14 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     setIsPasswordRecovery(false);
   }, []);
 
+  const clearSessionExpiredMessage = useCallback(() => {
+    setSessionExpiredMessage(null);
+  }, []);
+
   const logout = useCallback(async () => {
-    const client = getSupabaseClient();
-    if (client) {
-      await client.auth.signOut().catch(() => {});
-    }
+    clearAdminLastActiveAt();
+    await signOutSupabaseSafely();
+    setSessionExpiredMessage(null);
     setIsPasswordRecovery(false);
     setUser(null);
   }, []);
@@ -324,6 +502,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(user),
       isLoading,
       isPasswordRecovery,
+      sessionExpiredMessage,
       supabaseAuthReady,
       permissionMatrix,
       can,
@@ -333,12 +512,14 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       requestPasswordReset,
       updatePassword,
       clearPasswordRecovery,
+      clearSessionExpiredMessage,
       logout,
     }),
     [
       user,
       isLoading,
       isPasswordRecovery,
+      sessionExpiredMessage,
       supabaseAuthReady,
       permissionMatrix,
       can,
@@ -348,6 +529,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       requestPasswordReset,
       updatePassword,
       clearPasswordRecovery,
+      clearSessionExpiredMessage,
       logout,
     ]
   );
