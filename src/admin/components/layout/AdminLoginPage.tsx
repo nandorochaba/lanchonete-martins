@@ -11,10 +11,11 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BRAND_FALLBACK_IMAGES } from '../../../data/fallbackImages';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
+import './AdminLoginPage.css';
 
 type LoginScreenMode = 'login' | 'forgot' | 'recovery';
 type LoginAuthMethod = 'whatsapp' | 'password';
@@ -34,7 +35,9 @@ export function AdminLoginPage() {
   const [screenMode, setScreenMode] = useState<LoginScreenMode>(() =>
     isPasswordRecovery ? 'recovery' : 'login'
   );
-  const [authMethod, setAuthMethod] = useState<LoginAuthMethod>('whatsapp');
+  const [authMethod, setAuthMethod] = useState<LoginAuthMethod>(() =>
+    isPasswordRecovery ? 'password' : 'whatsapp'
+  );
 
   // Login com e-mail e senha
   const [email, setEmail] = useState('');
@@ -52,6 +55,8 @@ export function AdminLoginPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
 
+  const otpInputRef = useRef<HTMLInputElement | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -59,6 +64,7 @@ export function AdminLoginPage() {
   useEffect(() => {
     if (isPasswordRecovery) {
       setScreenMode('recovery');
+      setAuthMethod('password');
       setError(null);
     }
   }, [isPasswordRecovery]);
@@ -71,8 +77,31 @@ export function AdminLoginPage() {
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
-  function switchAuthMethod(method: LoginAuthMethod) {
-    setAuthMethod(method);
+  const isPasswordSideActive =
+    authMethod === 'password' || screenMode === 'forgot' || screenMode === 'recovery';
+
+  useEffect(() => {
+    if (otpStep === 'verify' && !isPasswordSideActive) {
+      otpInputRef.current?.focus();
+    }
+  }, [otpStep, isPasswordSideActive]);
+
+  function openPasswordPanel() {
+    setAuthMethod('password');
+    if (screenMode === 'recovery') {
+      clearPasswordRecovery();
+    }
+    setScreenMode('login');
+    setError(null);
+    setSuccessMsg(null);
+  }
+
+  function openWhatsAppPanel() {
+    if (screenMode === 'recovery') {
+      clearPasswordRecovery();
+    }
+    setScreenMode('login');
+    setAuthMethod('whatsapp');
     setError(null);
     setSuccessMsg(null);
   }
@@ -175,7 +204,7 @@ export function AdminLoginPage() {
     }
 
     setSuccessMsg(
-      'Enviamos as instruções para o seu e-mail! Abra o link recebido (verifique também a caixa de spam) para criar uma nova senha.'
+      'Enviamos as instruções para o seu e-mail! Abra o link recebido (verifique também o spam) para criar uma nova senha.'
     );
   }
 
@@ -205,264 +234,251 @@ export function AdminLoginPage() {
     navigate('/admin', { replace: true });
   }
 
-  return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center bg-[#080808] px-4 py-10 text-white">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-56 bg-[radial-gradient(ellipse_at_top,rgba(255,200,0,0.12),transparent_65%)]"
-      />
+  const whatsAppTabIndex = isPasswordSideActive ? -1 : 0;
+  const passwordTabIndex = isPasswordSideActive ? 0 : -1;
 
-      <div className="relative z-10 w-full max-w-md space-y-6">
-        <div className="flex flex-col items-center text-center">
-          <img
-            src={BRAND_FALLBACK_IMAGES.logo}
-            alt="Lanchonete Martins"
-            className="h-20 w-auto object-contain"
-          />
-          <p className="mt-2 font-display text-sm font-semibold text-[#FFC800]">
-            Painel Administrativo
-          </p>
-          <p className="text-xs text-[#8E8E8E]">Sabor e qualidade em um só lugar!</p>
+  return (
+    <main className="martins-auth-page">
+      <div aria-hidden="true" className="martins-auth-ambient" />
+
+      <section
+        aria-label="Autenticação do Painel Administrativo Lanchonete Martins"
+        className={`martins-auth-card${isPasswordSideActive ? ' is-active' : ''}`}
+      >
+        {/* ================================================================
+            PAINEL 1 (Padrão — Direita Desktop / Base Mobile): Código WhatsApp
+           ================================================================ */}
+        <div
+          aria-hidden={isPasswordSideActive}
+          className="martins-auth-form-box martins-auth-form-box--whatsapp"
+        >
+          <div className="martins-auth-form-inner">
+            <span className="martins-auth-eyebrow martins-auth-eyebrow--whatsapp">
+              <MessageCircle className="h-3.5 w-3.5" />
+              Acesso Rápido
+            </span>
+            <h1 className="martins-auth-title">Código WhatsApp</h1>
+            <p className="martins-auth-subtitle">
+              {otpStep === 'request'
+                ? 'Entre sem precisar lembrar a senha com um código de 6 dígitos.'
+                : 'Digite o código enviado para o WhatsApp cadastrado na equipe.'}
+            </p>
+
+            {otpStep === 'request' ? (
+              <form onSubmit={handleRequestOtpSubmit} className="martins-auth-form">
+                <div className="martins-auth-field">
+                  <label htmlFor="otp-identifier" className="martins-auth-label">
+                    WhatsApp ou E-mail cadastrado
+                  </label>
+                  <div className="martins-auth-input-box">
+                    <input
+                      id="otp-identifier"
+                      type="text"
+                      autoComplete="tel"
+                      tabIndex={whatsAppTabIndex}
+                      value={otpIdentifier}
+                      onChange={(e) => setOtpIdentifier(e.target.value)}
+                      placeholder="(34) 99931-4532 ou seu e-mail"
+                      className="martins-auth-input"
+                    />
+                    <MessageCircle className="martins-auth-input-icon martins-auth-input-icon--whatsapp h-[18px] w-[18px]" />
+                  </div>
+                  <p className="martins-auth-helper">
+                    O código é enviado diretamente para o WhatsApp autorizado da equipe Martins.
+                  </p>
+                </div>
+
+                {error && !isPasswordSideActive && (
+                  <div role="alert" className="martins-auth-alert martins-auth-alert--error">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  tabIndex={whatsAppTabIndex}
+                  className="martins-auth-submit"
+                >
+                  <MessageCircle className="h-4 w-4 shrink-0" />
+                  <span>{submitting ? 'Enviando código...' : 'Enviar código no WhatsApp'}</span>
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyOtpSubmit} className="martins-auth-form">
+                {successMsg && !isPasswordSideActive && (
+                  <div className="martins-auth-alert martins-auth-alert--success">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#22E06B]" />
+                    <span>{successMsg}</span>
+                  </div>
+                )}
+
+                <div className="martins-auth-field">
+                  <div className="martins-auth-label-row">
+                    <label htmlFor="otp-code" className="martins-auth-label">
+                      Código de 6 dígitos
+                    </label>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-[#8E8E8E]">
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#22C55E]" />
+                      Válido por 5 min
+                    </span>
+                  </div>
+                  <input
+                    ref={otpInputRef}
+                    id="otp-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    tabIndex={whatsAppTabIndex}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="martins-auth-input martins-auth-input--otp"
+                  />
+                </div>
+
+                {error && !isPasswordSideActive && (
+                  <div role="alert" className="martins-auth-alert martins-auth-alert--error">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting || otpCode.length !== 6}
+                  tabIndex={whatsAppTabIndex}
+                  className="martins-auth-submit"
+                >
+                  {submitting ? 'Validando código...' : 'Confirmar e Entrar'}
+                </button>
+
+                <div className="martins-auth-label-row pt-0.5">
+                  <button
+                    type="button"
+                    tabIndex={whatsAppTabIndex}
+                    onClick={() => {
+                      setOtpStep('request');
+                      setOtpCode('');
+                      setError(null);
+                      setSuccessMsg(null);
+                    }}
+                    className="martins-auth-muted-btn"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Trocar número
+                  </button>
+
+                  <button
+                    type="button"
+                    tabIndex={whatsAppTabIndex}
+                    disabled={submitting || resendCooldown > 0}
+                    onClick={() => void handleRequestOtpSubmit()}
+                    className="martins-auth-text-btn"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    {resendCooldown > 0 ? `Reenviar em ${resendCooldown}s` : 'Reenviar código'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="martins-auth-trust">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#FFC800]" />
+              <span>Ambiente protegido • Equipe Lanchonete Martins</span>
+            </div>
+          </div>
         </div>
 
-        <div className="rounded-2xl border border-[#242424] bg-[#141414] p-6 shadow-2xl shadow-black/80">
-          {screenMode === 'login' && (
-            <>
-              <div className="mb-4">
-                <h1 className="font-display text-lg font-bold text-white">Entrar no Painel</h1>
-                <p className="mt-0.5 text-xs text-[#9C9C9C]">
-                  Escolha como deseja autenticar seu acesso à Lanchonete Martins
+        {/* ================================================================
+            PAINEL 2 (Ativo — Esquerda Desktop / Topo Mobile):
+            E-mail e Senha | Recuperar Senha | Criar Nova Senha
+           ================================================================ */}
+        <div
+          aria-hidden={!isPasswordSideActive}
+          className="martins-auth-form-box martins-auth-form-box--password"
+        >
+          <div className="martins-auth-form-inner">
+            {screenMode === 'login' && (
+              <>
+                <span className="martins-auth-eyebrow martins-auth-eyebrow--gold">
+                  <Lock className="h-3.5 w-3.5" />
+                  Painel Administrativo
+                </span>
+                <h1 className="martins-auth-title">Entrar com Senha</h1>
+                <p className="martins-auth-subtitle">
+                  Use seu e-mail e senha corporativos para acessar a gestão.
                 </p>
-              </div>
 
-              {/* Seletor de método de login */}
-              <div
-                role="tablist"
-                aria-label="Método de autenticação"
-                className="mb-5 grid grid-cols-2 gap-1.5 rounded-xl border border-[#242424] bg-[#0D0D0D] p-1"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMethod === 'whatsapp'}
-                  onClick={() => switchAuthMethod('whatsapp')}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
-                    authMethod === 'whatsapp'
-                      ? 'bg-[#FFC800] text-[#080808] shadow-sm'
-                      : 'text-[#A5A5A5] hover:text-white'
-                  }`}
-                >
-                  <MessageCircle className="h-3.5 w-3.5 shrink-0" />
-                  <span>Código WhatsApp</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMethod === 'password'}
-                  onClick={() => switchAuthMethod('password')}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
-                    authMethod === 'password'
-                      ? 'bg-[#FFC800] text-[#080808] shadow-sm'
-                      : 'text-[#A5A5A5] hover:text-white'
-                  }`}
-                >
-                  <Mail className="h-3.5 w-3.5 shrink-0" />
-                  <span>E-mail e Senha</span>
-                </button>
-              </div>
-
-              {authMethod === 'whatsapp' ? (
-                otpStep === 'request' ? (
-                  <form onSubmit={handleRequestOtpSubmit} className="space-y-4">
-                    <div>
-                      <label
-                        htmlFor="otp-identifier"
-                        className="mb-1.5 block text-xs font-semibold text-[#D4D4D4]"
-                      >
-                        WhatsApp ou E-mail cadastrado
-                      </label>
-                      <div className="relative">
-                        <MessageCircle className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#22C55E]" />
-                        <input
-                          id="otp-identifier"
-                          type="text"
-                          autoComplete="tel"
-                          value={otpIdentifier}
-                          onChange={(e) => setOtpIdentifier(e.target.value)}
-                          placeholder="(34) 99931-4532 ou seuemail@exemplo.com"
-                          className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] py-2.5 pl-10 pr-3 text-base text-white placeholder-[#5E5E5E] transition focus:border-[#FFC800] focus:outline-none sm:text-sm"
-                        />
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-[#8E8E8E]">
-                        Enviaremos um código de 6 dígitos pelo WhatsApp oficial da{' '}
-                        <span className="font-semibold text-[#BDBDBD]">Sanyr Tecnologia</span> para o
-                        número cadastrado na equipe.
-                      </p>
-                    </div>
-
-                    {error && (
-                      <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200">
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
-                        <span>{error}</span>
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#FFC800] py-2.5 text-sm font-extrabold text-[#080808] transition hover:bg-[#F4B900] disabled:opacity-60"
-                    >
-                      <MessageCircle className="h-4 w-4" />
-                      <span>{submitting ? 'Enviando código...' : 'Enviar código no WhatsApp'}</span>
-                    </button>
-                  </form>
-                ) : (
-                  <form onSubmit={handleVerifyOtpSubmit} className="space-y-4">
-                    {successMsg && (
-                      <div className="flex items-start gap-2 rounded-xl border border-[#16C75B]/35 bg-[#16C75B]/15 p-3 text-xs text-emerald-200">
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#22E06B]" />
-                        <span>{successMsg}</span>
-                      </div>
-                    )}
-
-                    <div>
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <label
-                          htmlFor="otp-code"
-                          className="block text-xs font-semibold text-[#D4D4D4]"
-                        >
-                          Código de 6 dígitos
-                        </label>
-                        <span className="inline-flex items-center gap-1 text-[11px] text-[#8E8E8E]">
-                          <ShieldCheck className="h-3.5 w-3.5 text-[#22C55E]" />
-                          Válido por 5 min
-                        </span>
-                      </div>
-                      <input
-                        id="otp-code"
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        autoFocus
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        placeholder="000000"
-                        className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.45em] text-white placeholder-[#3D3D3D] transition focus:border-[#FFC800] focus:outline-none"
-                      />
-                    </div>
-
-                    {error && (
-                      <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200">
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
-                        <span>{error}</span>
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={submitting || otpCode.length !== 6}
-                      className="w-full rounded-xl bg-[#FFC800] py-2.5 text-sm font-extrabold text-[#080808] transition hover:bg-[#F4B900] disabled:opacity-50"
-                    >
-                      {submitting ? 'Validando código...' : 'Confirmar e Entrar'}
-                    </button>
-
-                    <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOtpStep('request');
-                          setOtpCode('');
-                          setError(null);
-                          setSuccessMsg(null);
-                        }}
-                        className="inline-flex items-center gap-1 font-semibold text-[#A5A5A5] transition hover:text-white"
-                      >
-                        <ArrowLeft className="h-3.5 w-3.5" />
-                        Trocar número
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={submitting || resendCooldown > 0}
-                        onClick={() => void handleRequestOtpSubmit()}
-                        className="inline-flex items-center gap-1 font-semibold text-[#FFC800] transition hover:underline disabled:text-[#6E6E6E] disabled:no-underline"
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                        {resendCooldown > 0
-                          ? `Reenviar em ${resendCooldown}s`
-                          : 'Reenviar código'}
-                      </button>
-                    </div>
-                  </form>
-                )
-              ) : (
-                <form onSubmit={handleLoginSubmit} className="space-y-4">
-                  <div>
-                    <label
-                      htmlFor="admin-email"
-                      className="mb-1.5 block text-xs font-semibold text-[#D4D4D4]"
-                    >
+                <form onSubmit={handleLoginSubmit} className="martins-auth-form">
+                  <div className="martins-auth-field">
+                    <label htmlFor="admin-email" className="martins-auth-label">
                       E-mail
                     </label>
-                    <div className="relative">
-                      <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A7A7A]" />
+                    <div className="martins-auth-input-box">
                       <input
                         id="admin-email"
                         type="email"
                         autoComplete="email"
+                        tabIndex={passwordTabIndex}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="seuemail@exemplo.com"
-                        className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] py-2.5 pl-10 pr-3 text-base text-white placeholder-[#5E5E5E] transition focus:border-[#FFC800] focus:outline-none sm:text-sm"
+                        className="martins-auth-input"
                       />
+                      <Mail className="martins-auth-input-icon h-[18px] w-[18px]" />
                     </div>
                   </div>
 
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="admin-password"
-                        className="block text-xs font-semibold text-[#D4D4D4]"
-                      >
+                  <div className="martins-auth-field">
+                    <div className="martins-auth-label-row">
+                      <label htmlFor="admin-password" className="martins-auth-label">
                         Senha
                       </label>
                       <button
                         type="button"
+                        tabIndex={passwordTabIndex}
                         onClick={() => {
                           setError(null);
                           setSuccessMsg(null);
                           setScreenMode('forgot');
                         }}
-                        className="text-xs font-semibold text-[#FFC800] transition hover:underline"
+                        className="martins-auth-text-btn"
                       >
                         Esqueci minha senha
                       </button>
                     </div>
-                    <div className="relative">
-                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A7A7A]" />
+                    <div className="martins-auth-input-box">
                       <input
                         id="admin-password"
                         type={showPassword ? 'text' : 'password'}
                         autoComplete="current-password"
+                        tabIndex={passwordTabIndex}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] py-2.5 pl-10 pr-10 text-base text-white placeholder-[#5E5E5E] transition focus:border-[#FFC800] focus:outline-none sm:text-sm"
+                        className="martins-auth-input"
                       />
                       <button
                         type="button"
+                        tabIndex={passwordTabIndex}
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7A7A7A] transition hover:text-white"
+                        className="martins-auth-icon-btn"
                       >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {showPassword ? (
+                          <EyeOff className="h-[18px] w-[18px]" />
+                        ) : (
+                          <Eye className="h-[18px] w-[18px]" />
+                        )}
                       </button>
                     </div>
                   </div>
 
-                  {error && (
-                    <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200">
+                  {error && isPasswordSideActive && (
+                    <div role="alert" className="martins-auth-alert martins-auth-alert--error">
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
                       <span>{error}</span>
                     </div>
@@ -471,196 +487,254 @@ export function AdminLoginPage() {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full rounded-xl bg-[#FFC800] py-2.5 text-sm font-extrabold text-[#080808] transition hover:bg-[#F4B900] disabled:opacity-60"
+                    tabIndex={passwordTabIndex}
+                    className="martins-auth-submit"
                   >
                     {submitting ? 'Entrando...' : 'Entrar no Painel'}
                   </button>
                 </form>
-              )}
-            </>
-          )}
 
-          {screenMode === 'forgot' && (
-            <>
-              <div className="mb-5">
-                <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFC800]/15 text-[#FFC800]">
-                  <KeyRound className="h-5 w-5" />
+                <div className="martins-auth-trust">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#FFC800]" />
+                  <span>Acesso exclusivo para equipe autorizada</span>
                 </div>
-                <h1 className="font-display text-lg font-bold text-white">Recuperar Senha</h1>
-                <p className="mt-0.5 text-xs text-[#9C9C9C]">
-                  Digite o e-mail da sua conta para receber um link e cadastrar uma nova senha.
+              </>
+            )}
+
+            {screenMode === 'forgot' && (
+              <>
+                <span className="martins-auth-eyebrow martins-auth-eyebrow--gold">
+                  <KeyRound className="h-3.5 w-3.5" />
+                  Recuperação
+                </span>
+                <h1 className="martins-auth-title">Recuperar Senha</h1>
+                <p className="martins-auth-subtitle">
+                  Informe seu e-mail cadastrado para receber o link de redefinição.
                 </p>
-              </div>
 
-              <form onSubmit={handleForgotSubmit} className="space-y-4">
-                <div>
-                  <label
-                    htmlFor="reset-email"
-                    className="mb-1.5 block text-xs font-semibold text-[#D4D4D4]"
+                <form onSubmit={handleForgotSubmit} className="martins-auth-form">
+                  <div className="martins-auth-field">
+                    <label htmlFor="reset-email" className="martins-auth-label">
+                      E-mail cadastrado
+                    </label>
+                    <div className="martins-auth-input-box">
+                      <input
+                        id="reset-email"
+                        type="email"
+                        autoComplete="email"
+                        tabIndex={passwordTabIndex}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="seuemail@exemplo.com"
+                        className="martins-auth-input"
+                      />
+                      <Mail className="martins-auth-input-icon h-[18px] w-[18px]" />
+                    </div>
+                  </div>
+
+                  {error && (
+                    <div role="alert" className="martins-auth-alert martins-auth-alert--error">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+                      <span>{error}</span>
+                    </div>
+                  )}
+
+                  {successMsg && (
+                    <div className="martins-auth-alert martins-auth-alert--success">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#22E06B]" />
+                      <span>{successMsg}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    tabIndex={passwordTabIndex}
+                    className="martins-auth-submit"
                   >
-                    E-mail cadastrado
-                  </label>
-                  <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A7A7A]" />
-                    <input
-                      id="reset-email"
-                      type="email"
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="seuemail@exemplo.com"
-                      className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] py-2.5 pl-10 pr-3 text-base text-white placeholder-[#5E5E5E] transition focus:border-[#FFC800] focus:outline-none sm:text-sm"
-                    />
-                  </div>
-                </div>
+                    {submitting ? 'Enviando...' : 'Enviar link de recuperação'}
+                  </button>
 
-                {error && (
-                  <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
-                    <span>{error}</span>
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    tabIndex={passwordTabIndex}
+                    onClick={() => {
+                      setError(null);
+                      setSuccessMsg(null);
+                      setScreenMode('login');
+                    }}
+                    className="martins-auth-muted-btn w-full"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Voltar para o login
+                  </button>
+                </form>
+              </>
+            )}
 
-                {successMsg && (
-                  <div className="flex items-start gap-2 rounded-xl border border-[#16C75B]/35 bg-[#16C75B]/15 p-3 text-xs text-emerald-200">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#22E06B]" />
-                    <span>{successMsg}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full rounded-xl bg-[#FFC800] py-2.5 text-sm font-extrabold text-[#080808] transition hover:bg-[#F4B900] disabled:opacity-60"
-                >
-                  {submitting ? 'Enviando...' : 'Enviar link de recuperação'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setSuccessMsg(null);
-                    setScreenMode('login');
-                  }}
-                  className="flex w-full items-center justify-center gap-1.5 pt-1 text-xs font-semibold text-[#A5A5A5] transition hover:text-white"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Voltar para o login
-                </button>
-              </form>
-            </>
-          )}
-
-          {screenMode === 'recovery' && (
-            <>
-              <div className="mb-5">
-                <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFC800]/15 text-[#FFC800]">
-                  <KeyRound className="h-5 w-5" />
-                </div>
-                <h1 className="font-display text-lg font-bold text-white">Criar Nova Senha</h1>
-                <p className="mt-0.5 text-xs text-[#9C9C9C]">
-                  Escolha uma nova senha com pelo menos 8 caracteres para acessar o painel.
+            {screenMode === 'recovery' && (
+              <>
+                <span className="martins-auth-eyebrow martins-auth-eyebrow--gold">
+                  <KeyRound className="h-3.5 w-3.5" />
+                  Redefinição Segura
+                </span>
+                <h1 className="martins-auth-title">Criar Nova Senha</h1>
+                <p className="martins-auth-subtitle">
+                  Defina uma senha forte com pelo menos 8 caracteres para acessar o painel.
                 </p>
-              </div>
 
-              <form onSubmit={handleRecoverySubmit} className="space-y-4">
-                <div>
-                  <label
-                    htmlFor="new-password"
-                    className="mb-1.5 block text-xs font-semibold text-[#D4D4D4]"
+                <form onSubmit={handleRecoverySubmit} className="martins-auth-form">
+                  <div className="martins-auth-field">
+                    <label htmlFor="new-password" className="martins-auth-label">
+                      Nova senha
+                    </label>
+                    <div className="martins-auth-input-box">
+                      <input
+                        id="new-password"
+                        type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        tabIndex={passwordTabIndex}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Mínimo de 8 caracteres"
+                        className="martins-auth-input"
+                      />
+                      <button
+                        type="button"
+                        tabIndex={passwordTabIndex}
+                        onClick={() => setShowNewPassword((v) => !v)}
+                        aria-label={showNewPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        className="martins-auth-icon-btn"
+                      >
+                        {showNewPassword ? (
+                          <EyeOff className="h-[18px] w-[18px]" />
+                        ) : (
+                          <Eye className="h-[18px] w-[18px]" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="martins-auth-field">
+                    <label htmlFor="confirm-password" className="martins-auth-label">
+                      Confirmar nova senha
+                    </label>
+                    <div className="martins-auth-input-box">
+                      <input
+                        id="confirm-password"
+                        type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        tabIndex={passwordTabIndex}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Repita a nova senha"
+                        className="martins-auth-input"
+                      />
+                      <Lock className="martins-auth-input-icon h-[18px] w-[18px]" />
+                    </div>
+                  </div>
+
+                  {error && (
+                    <div role="alert" className="martins-auth-alert martins-auth-alert--error">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+                      <span>{error}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    tabIndex={passwordTabIndex}
+                    className="martins-auth-submit"
                   >
-                    Nova senha
-                  </label>
-                  <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A7A7A]" />
-                    <input
-                      id="new-password"
-                      type={showNewPassword ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Mínimo de 8 caracteres"
-                      className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] py-2.5 pl-10 pr-10 text-base text-white placeholder-[#5E5E5E] transition focus:border-[#FFC800] focus:outline-none sm:text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPassword((v) => !v)}
-                      aria-label={showNewPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7A7A7A] transition hover:text-white"
-                    >
-                      {showNewPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
+                    {submitting ? 'Salvando...' : 'Salvar Nova Senha'}
+                  </button>
 
-                <div>
-                  <label
-                    htmlFor="confirm-password"
-                    className="mb-1.5 block text-xs font-semibold text-[#D4D4D4]"
+                  <button
+                    type="button"
+                    tabIndex={passwordTabIndex}
+                    onClick={openPasswordPanel}
+                    className="martins-auth-muted-btn w-full"
                   >
-                    Confirmar nova senha
-                  </label>
-                  <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A7A7A]" />
-                    <input
-                      id="confirm-password"
-                      type={showNewPassword ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Repita a nova senha"
-                      className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] py-2.5 pl-10 pr-3 text-base text-white placeholder-[#5E5E5E] transition focus:border-[#FFC800] focus:outline-none sm:text-sm"
-                    />
-                  </div>
-                </div>
-
-                {error && (
-                  <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full rounded-xl bg-[#FFC800] py-2.5 text-sm font-extrabold text-[#080808] transition hover:bg-[#F4B900] disabled:opacity-60"
-                >
-                  {submitting ? 'Salvando...' : 'Salvar Nova Senha'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearPasswordRecovery();
-                    setError(null);
-                    setScreenMode('login');
-                  }}
-                  className="flex w-full items-center justify-center gap-1.5 pt-1 text-xs font-semibold text-[#A5A5A5] transition hover:text-white"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Voltar para o login
-                </button>
-              </form>
-            </>
-          )}
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Voltar para o login
+                  </button>
+                </form>
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="text-center">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9C9C9C] transition hover:text-[#FFC800]"
+        {/* ================================================================
+            SOBREPOSIÇÃO CURVA DESLIZANTE (IDENTIDADE MARTINS GOLD)
+           ================================================================ */}
+        <div className="martins-auth-toggle-box">
+          {/* Lado Esquerdo (Desktop) / Topo (Mobile) — visível quando WhatsApp está ativo */}
+          <div
+            aria-hidden={isPasswordSideActive}
+            className="martins-auth-toggle-panel martins-auth-toggle-left"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Voltar ao Cardápio Digital
-          </Link>
+            <div className="martins-auth-logo-badge">
+              <img
+                src={BRAND_FALLBACK_IMAGES.logo}
+                alt="Lanchonete Martins"
+                className="martins-auth-logo-img"
+              />
+            </div>
+            <h2 className="martins-auth-toggle-title">Olá, bem-vindo!</h2>
+            <p className="martins-auth-toggle-desc">
+              Prefere entrar com seu e-mail e senha administrativos?
+            </p>
+            <button
+              type="button"
+              tabIndex={whatsAppTabIndex}
+              onClick={openPasswordPanel}
+              className="martins-auth-outline-btn"
+            >
+              <Mail className="h-4 w-4 shrink-0" />
+              <span>E-mail e Senha</span>
+            </button>
+            <span className="martins-auth-toggle-tag">Sabor e qualidade em um só lugar</span>
+          </div>
+
+          {/* Lado Direito (Desktop) / Base (Mobile) — visível quando Senha/Recuperação está ativa */}
+          <div
+            aria-hidden={!isPasswordSideActive}
+            className="martins-auth-toggle-panel martins-auth-toggle-right"
+          >
+            <div className="martins-auth-logo-badge">
+              <img
+                src={BRAND_FALLBACK_IMAGES.logo}
+                alt="Lanchonete Martins"
+                className="martins-auth-logo-img"
+              />
+            </div>
+            <h2 className="martins-auth-toggle-title">
+              {screenMode === 'recovery' ? 'Nova Senha' : 'Bem-vindo de volta!'}
+            </h2>
+            <p className="martins-auth-toggle-desc">
+              {screenMode === 'recovery'
+                ? 'Após salvar, você voltará direto para o painel da Lanchonete Martins.'
+                : 'Quer entrar ainda mais rápido recebendo um código no WhatsApp?'}
+            </p>
+            <button
+              type="button"
+              tabIndex={passwordTabIndex}
+              onClick={openWhatsAppPanel}
+              className="martins-auth-outline-btn"
+            >
+              <MessageCircle className="h-4 w-4 shrink-0" />
+              <span>{screenMode === 'recovery' ? 'Ir para o Login' : 'Código WhatsApp'}</span>
+            </button>
+            <span className="martins-auth-toggle-tag">Painel Administrativo Martins</span>
+          </div>
         </div>
-      </div>
-    </div>
+      </section>
+
+      <Link to="/" className="martins-auth-back-link">
+        <ArrowLeft className="h-3.5 w-3.5" />
+        <span>Voltar ao Cardápio Digital</span>
+      </Link>
+    </main>
   );
 }

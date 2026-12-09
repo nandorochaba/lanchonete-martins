@@ -1,0 +1,871 @@
+/* ============================================================================
+ * Lanchonete Martins — Tela de Login Administrativa (Dual-Panel Animado)
+ * Inspirado no layout deslizante com sobreposição curva, totalmente adaptado
+ * para a identidade visual da plataforma (#080808 / #141414 / #FFC800) e
+ * otimizado para desktop e dispositivos móveis sem dependências externas.
+ * ============================================================================ */
+
+.martins-auth-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  min-height: 100dvh;
+  width: 100%;
+  background-color: #080808;
+  color: #ffffff;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  overflow-x: hidden;
+  isolation: isolate;
+}
+
+.martins-auth-ambient {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 75% 42% at 50% -6%, rgba(255, 200, 0, 0.16), transparent 68%),
+    radial-gradient(circle 420px at 88% 96%, rgba(229, 160, 0, 0.08), transparent 70%),
+    radial-gradient(circle 340px at 10% 88%, rgba(255, 196, 0, 0.05), transparent 68%);
+}
+
+.martins-auth-ambient::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 200, 0, 0.075) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse 80% 65% at 50% 45%, #000 18%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 65% at 50% 45%, #000 18%, transparent 80%);
+}
+
+/* Container principal (860x560 no desktop) */
+.martins-auth-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 860px;
+  height: 560px;
+  background: #141414;
+  border-radius: 30px;
+  border: 1px solid rgba(255, 200, 0, 0.16);
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+  overflow: hidden;
+  isolation: isolate;
+  transform: translateZ(0);
+}
+
+/* Painéis de formulário */
+.martins-auth-form-box {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 50%;
+  height: 100%;
+  background: #141414;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 36px 42px;
+  color: #ffffff;
+  z-index: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transition:
+    right 0.52s ease-in-out 0.88s,
+    bottom 0.52s ease-in-out 0.88s,
+    visibility 0s 0.72s;
+}
+
+.martins-auth-card.is-active .martins-auth-form-box {
+  right: 50%;
+}
+
+.martins-auth-form-box--whatsapp {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.martins-auth-card.is-active .martins-auth-form-box--whatsapp {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.martins-auth-form-box--password {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.martins-auth-card.is-active .martins-auth-form-box--password {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.martins-auth-form-inner {
+  width: 100%;
+  max-width: 340px;
+  margin: auto;
+}
+
+/* Cabeçalho do formulário */
+.martins-auth-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+
+.martins-auth-eyebrow--gold {
+  background: rgba(255, 200, 0, 0.12);
+  border: 1px solid rgba(255, 200, 0, 0.26);
+  color: #ffc800;
+}
+
+.martins-auth-eyebrow--whatsapp {
+  background: rgba(22, 199, 91, 0.12);
+  border: 1px solid rgba(22, 199, 91, 0.28);
+  color: #34e078;
+}
+
+.martins-auth-title {
+  font-family: 'Manrope', 'Inter', system-ui, sans-serif;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  margin: 0;
+}
+
+.martins-auth-subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: #9e9e9e;
+}
+
+/* Campos de entrada (estilo input-box com ícone à direita) */
+.martins-auth-form {
+  width: 100%;
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.martins-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.martins-auth-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.martins-auth-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #d4d4d4;
+}
+
+.martins-auth-input-box {
+  position: relative;
+  width: 100%;
+}
+
+.martins-auth-input {
+  width: 100%;
+  height: 48px;
+  padding: 0 46px 0 16px;
+  background: #1b1b1b;
+  border: 1px solid #2d2d2d;
+  border-radius: 12px;
+  outline: none;
+  font-size: 15px;
+  font-weight: 500;
+  color: #ffffff;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.martins-auth-input::placeholder {
+  color: #6b6b6b;
+  font-weight: 400;
+}
+
+.martins-auth-input:hover {
+  border-color: #3d3d3d;
+}
+
+.martins-auth-input:focus {
+  background: #161616;
+  border-color: #ffc800;
+  box-shadow: 0 0 0 3px rgba(255, 200, 0, 0.14);
+}
+
+.martins-auth-input--otp {
+  height: 54px;
+  padding: 0 16px;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+}
+
+.martins-auth-input-icon {
+  pointer-events: none;
+  position: absolute;
+  right: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #7e7e7e;
+  transition: color 0.2s ease;
+}
+
+.martins-auth-input-box:focus-within .martins-auth-input-icon {
+  color: #ffc800;
+}
+
+.martins-auth-input-box:focus-within .martins-auth-input-icon--whatsapp {
+  color: #22c55e;
+}
+
+.martins-auth-icon-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: #8a8a8a;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.martins-auth-icon-btn:hover {
+  color: #ffc800;
+  background: rgba(255, 200, 0, 0.08);
+}
+
+.martins-auth-helper {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: #8c8c8c;
+}
+
+/* Botões principais */
+.martins-auth-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 48px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(180deg, #ffd229 0%, #ffc400 100%);
+  color: #090909;
+  font-family: 'Manrope', 'Inter', system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  box-shadow: 0 10px 26px -10px rgba(255, 196, 0, 0.52);
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.2s ease,
+    filter 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.martins-auth-submit:hover:not(:disabled) {
+  filter: brightness(1.04);
+  box-shadow: 0 14px 30px -10px rgba(255, 196, 0, 0.68);
+  transform: translateY(-1px);
+}
+
+.martins-auth-submit:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.martins-auth-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.martins-auth-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffc800;
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+
+.martins-auth-text-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.martins-auth-text-btn:disabled {
+  color: #6b6b6b;
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.martins-auth-muted-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #a5a5a5;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.martins-auth-muted-btn:hover {
+  color: #ffffff;
+}
+
+/* Alertas */
+.martins-auth-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.42;
+}
+
+.martins-auth-alert--error {
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.11);
+  color: #fecaca;
+}
+
+.martins-auth-alert--success {
+  border: 1px solid rgba(22, 199, 91, 0.35);
+  background: rgba(22, 199, 91, 0.13);
+  color: #bbf7d0;
+}
+
+/* Selo de segurança discreto no rodapé do formulário */
+.martins-auth-trust {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11.5px;
+  color: #7a7a7a;
+}
+
+/* ============================================================================
+ * Sobreposição curva deslizante (Martins Gold)
+ * ============================================================================ */
+.martins-auth-toggle-box {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.martins-auth-toggle-box::before {
+  content: '';
+  position: absolute;
+  left: -250%;
+  top: 0;
+  width: 300%;
+  height: 100%;
+  background: linear-gradient(
+    135deg,
+    #f2ae00 0%,
+    #ffc800 18%,
+    #ffd538 50%,
+    #ffc800 82%,
+    #f2ae00 100%
+  );
+  border-radius: 150px;
+  box-shadow:
+    0 0 48px rgba(255, 196, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  z-index: 2;
+  transition:
+    left 1.45s cubic-bezier(0.65, 0, 0.35, 1),
+    top 1.45s cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.martins-auth-card.is-active .martins-auth-toggle-box::before {
+  left: 50%;
+}
+
+.martins-auth-toggle-panel {
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  padding: 36px 34px;
+  color: #090909;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  z-index: 3;
+  pointer-events: none;
+  transition:
+    left 0.52s ease-in-out,
+    right 0.52s ease-in-out,
+    top 0.52s ease-in-out,
+    bottom 0.52s ease-in-out;
+}
+
+.martins-auth-toggle-left {
+  left: 0;
+  transition-delay: 0.9s;
+}
+
+.martins-auth-card:not(.is-active) .martins-auth-toggle-left {
+  pointer-events: auto;
+}
+
+.martins-auth-card.is-active .martins-auth-toggle-left {
+  left: -50%;
+  transition-delay: 0.42s;
+  pointer-events: none;
+}
+
+.martins-auth-toggle-right {
+  right: -50%;
+  transition-delay: 0.42s;
+}
+
+.martins-auth-card.is-active .martins-auth-toggle-right {
+  right: 0;
+  transition-delay: 0.9s;
+  pointer-events: auto;
+}
+
+/* Medalhão escuro para destacar a logo oficial sobre o painel dourado */
+.martins-auth-logo-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
+  border-radius: 18px;
+  background: #0b0b0b;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.28);
+  margin-bottom: 18px;
+}
+
+.martins-auth-logo-img {
+  height: 50px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.martins-auth-toggle-title {
+  font-family: 'Manrope', 'Inter', system-ui, sans-serif;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #090909;
+  margin: 0;
+}
+
+.martins-auth-toggle-desc {
+  margin: 10px 0 22px;
+  max-width: 285px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: rgba(9, 9, 9, 0.8);
+}
+
+.martins-auth-outline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 196px;
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 12px;
+  border: 2px solid #090909;
+  background: rgba(9, 9, 9, 0.06);
+  color: #090909;
+  font-family: 'Manrope', 'Inter', system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background-color 0.22s ease,
+    color 0.22s ease,
+    transform 0.18s ease,
+    box-shadow 0.22s ease;
+}
+
+.martins-auth-outline-btn:hover {
+  background: #090909;
+  color: #ffc800;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.28);
+  transform: translateY(-1px);
+}
+
+.martins-auth-outline-btn:active {
+  transform: scale(0.98);
+}
+
+.martins-auth-toggle-tag {
+  margin-top: 16px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(9, 9, 9, 0.62);
+}
+
+/* Link de retorno abaixo do card */
+.martins-auth-back-link {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #9c9c9c;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.martins-auth-back-link:hover {
+  color: #ffc800;
+  background: rgba(255, 200, 0, 0.08);
+}
+
+/* ============================================================================
+ * Tablet estreito (768px - 880px)
+ * ============================================================================ */
+@media screen and (max-width: 880px) and (min-width: 768px) {
+  .martins-auth-form-box {
+    padding: 32px 28px;
+  }
+
+  .martins-auth-toggle-panel {
+    padding: 32px 24px;
+  }
+
+  .martins-auth-title,
+  .martins-auth-toggle-title {
+    font-size: 24px;
+  }
+}
+
+/* ============================================================================
+ * Mobile (<= 767px) — Transição vertical curva otimizada para toque e teclado
+ * ============================================================================ */
+@media screen and (max-width: 767px) {
+  .martins-auth-page {
+    gap: 14px;
+    padding: max(14px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom));
+  }
+
+  .martins-auth-card {
+    max-width: 430px;
+    height: 640px;
+    height: clamp(610px, 84svh, 690px);
+    border-radius: 26px;
+  }
+
+  .martins-auth-form-box {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 68%;
+    padding: 20px 22px;
+    justify-content: flex-start;
+  }
+
+  .martins-auth-card.is-active .martins-auth-form-box {
+    right: 0;
+    bottom: 32%;
+  }
+
+  .martins-auth-form-inner {
+    max-width: 100%;
+  }
+
+  .martins-auth-eyebrow {
+    margin-bottom: 6px;
+    font-size: 10.5px;
+  }
+
+  .martins-auth-title {
+    font-size: 22px;
+  }
+
+  .martins-auth-subtitle {
+    font-size: 12.5px;
+    margin-top: 4px;
+  }
+
+  .martins-auth-form {
+    margin-top: 14px;
+    gap: 12px;
+  }
+
+  .martins-auth-input {
+    height: 46px;
+    font-size: 16px;
+  }
+
+  .martins-auth-input--otp {
+    height: 50px;
+    font-size: 22px;
+    letter-spacing: 0.36em;
+    text-indent: 0.36em;
+  }
+
+  .martins-auth-submit {
+    height: 46px;
+    font-size: 14.5px;
+  }
+
+  .martins-auth-trust {
+    margin-top: 12px;
+    padding-top: 10px;
+    font-size: 11px;
+  }
+
+  /* Sobreposição dourada vertical (32% topo <-> 32% base) */
+  .martins-auth-toggle-box::before {
+    left: 0;
+    top: -268%;
+    width: 100%;
+    height: 300%;
+    border-radius: 52px;
+  }
+
+  .martins-auth-card.is-active .martins-auth-toggle-box::before {
+    left: 0;
+    top: 68%;
+  }
+
+  .martins-auth-toggle-panel {
+    width: 100%;
+    height: 32%;
+    padding: 12px 20px;
+  }
+
+  .martins-auth-toggle-left {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: auto;
+  }
+
+  .martins-auth-card.is-active .martins-auth-toggle-left {
+    left: 0;
+    top: -32%;
+  }
+
+  .martins-auth-toggle-right {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: -32%;
+  }
+
+  .martins-auth-card.is-active .martins-auth-toggle-right {
+    bottom: 0;
+  }
+
+  .martins-auth-logo-badge {
+    padding: 6px 12px;
+    border-radius: 13px;
+    margin-bottom: 6px;
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
+  }
+
+  .martins-auth-logo-img {
+    height: 30px;
+  }
+
+  .martins-auth-toggle-title {
+    font-size: 19px;
+  }
+
+  .martins-auth-toggle-desc {
+    margin: 3px 0 9px;
+    font-size: 12px;
+    line-height: 1.35;
+    max-width: 280px;
+  }
+
+  .martins-auth-outline-btn {
+    min-width: 180px;
+    height: 38px;
+    padding: 0 18px;
+    font-size: 13px;
+    border-radius: 10px;
+  }
+
+  .martins-auth-toggle-tag {
+    display: none;
+  }
+}
+
+/* Telas muito compactas (<= 390px ou altura <= 680px no mobile) */
+@media screen and (max-width: 390px) {
+  .martins-auth-page {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .martins-auth-card {
+    height: clamp(558px, 83svh, 648px);
+    border-radius: 22px;
+  }
+
+  .martins-auth-form-box {
+    padding: 16px 16px 14px;
+  }
+
+  .martins-auth-title {
+    font-size: 20px;
+  }
+
+  .martins-auth-toggle-panel {
+    padding: 10px 14px;
+  }
+
+  .martins-auth-toggle-title {
+    font-size: 17.5px;
+  }
+
+  .martins-auth-toggle-desc {
+    font-size: 11.5px;
+    margin: 2px 0 8px;
+  }
+
+  .martins-auth-outline-btn {
+    height: 36px;
+    min-width: 168px;
+    font-size: 12.5px;
+  }
+}
+
+@media screen and (max-width: 767px) and (max-height: 680px) {
+  .martins-auth-page {
+    gap: 8px;
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+
+  .martins-auth-card {
+    height: 564px;
+  }
+
+  .martins-auth-logo-badge {
+    padding: 5px 10px;
+    margin-bottom: 4px;
+  }
+
+  .martins-auth-logo-img {
+    height: 26px;
+  }
+
+  .martins-auth-toggle-title {
+    font-size: 17px;
+  }
+
+  .martins-auth-toggle-desc {
+    margin: 2px 0 6px;
+    font-size: 11.5px;
+  }
+
+  .martins-auth-outline-btn {
+    height: 35px;
+  }
+
+  .martins-auth-form {
+    margin-top: 10px;
+    gap: 10px;
+  }
+
+  .martins-auth-trust {
+    margin-top: 10px;
+    padding-top: 8px;
+  }
+}
+
+/* Celular em modo paisagem (baixa altura) */
+@media screen and (max-width: 767px) and (max-height: 540px) {
+  .martins-auth-page {
+    justify-content: flex-start;
+  }
+
+  .martins-auth-card {
+    height: 600px;
+  }
+}
+
+/* Respeita preferência de movimento reduzido */
+@media (prefers-reduced-motion: reduce) {
+  .martins-auth-toggle-box::before,
+  .martins-auth-form-box,
+  .martins-auth-toggle-panel {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
