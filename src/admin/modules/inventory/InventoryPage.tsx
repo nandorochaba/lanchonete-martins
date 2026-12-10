@@ -1,11 +1,14 @@
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowDownUp,
   Boxes,
   ClipboardList,
+  Edit3,
   Info,
   Plus,
   Search,
+  Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatBRL, roundMoney } from '../../../utils/currency';
@@ -13,7 +16,7 @@ import { AdminEmptyState, AdminIntegrationBanner } from '../../components/ui/Adm
 import { AdminModal } from '../../components/ui/AdminModal';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { useAdminStore } from '../../contexts/AdminStoreContext';
-import type { StockMovementType, StockUnit } from '../../types';
+import type { InventoryItem, StockMovementType, StockUnit } from '../../types';
 import { formatDateTimeBR } from '../../utils/datetime';
 
 const MOVEMENT_LABELS: Record<StockMovementType, string> = {
@@ -25,6 +28,18 @@ const MOVEMENT_LABELS: Record<StockMovementType, string> = {
   inventory: 'Inventário',
 };
 
+const STOCK_UNITS: StockUnit[] = ['un', 'kg', 'g', 'L', 'ml', 'cx', 'pct'];
+
+function parseDecimalInput(raw: string): number {
+  const normalized = raw.trim().replace(',', '.');
+  if (!normalized) return 0;
+  return Number(normalized);
+}
+
+function formatNumberForInput(value: number): string {
+  return String(value).replace('.', ',');
+}
+
 export function InventoryPage() {
   const {
     mode,
@@ -34,16 +49,23 @@ export function InventoryPage() {
     inventoryMovements,
     productRecipes,
     saveInventoryItem,
+    deleteInventoryItem,
     recordStockMovement,
     showFloatingToast,
   } = useAdminStore();
   const { can } = useAdminAuth();
 
+  const canCreate = can('inventory', 'create');
+  const canEdit = can('inventory', 'edit');
+  const canDelete = can('inventory', 'delete');
+  const showActionsColumn = canEdit || canDelete;
+
   const [tab, setTab] = useState<'items' | 'movements' | 'recipes'>('items');
   const [search, setSearch] = useState('');
 
-  // Modal Novo Insumo
+  // Modal Cadastrar / Editar Insumo
   const [itemModalOpen, setItemModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [itemName, setItemName] = useState('');
   const [itemDesc, setItemDesc] = useState('');
   const [itemUnit, setItemUnit] = useState<StockUnit>('un');
@@ -51,6 +73,14 @@ export function InventoryPage() {
   const [itemMin, setItemMin] = useState('10');
   const [itemCost, setItemCost] = useState('0');
   const [itemSupplier, setItemSupplier] = useState('');
+  const [itemActive, setItemActive] = useState(true);
+  const [itemError, setItemError] = useState<string | null>(null);
+  const [savingItem, setSavingItem] = useState(false);
+
+  // Modal Excluir Insumo
+  const [deleteTarget, setDeleteTarget] = useState<InventoryItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
 
   // Modal Movimentação
   const [movModalOpen, setMovModalOpen] = useState(false);
@@ -69,7 +99,8 @@ export function InventoryPage() {
       (i) =>
         !q ||
         i.name.toLowerCase().includes(q) ||
-        i.supplier.toLowerCase().includes(q)
+        i.supplier.toLowerCase().includes(q) ||
+        i.description.toLowerCase().includes(q)
     );
   }, [inventoryItems, search]);
 
@@ -81,24 +112,102 @@ export function InventoryPage() {
     inventoryItems.reduce((acc, i) => acc + i.currentQuantity * i.unitCost, 0)
   );
 
-  function handleCreateItem() {
-    const res = saveInventoryItem({
-      name: itemName.trim(),
+  function openNewItemModal() {
+    setEditingItem(null);
+    setItemName('');
+    setItemDesc('');
+    setItemUnit('un');
+    setItemQty('0');
+    setItemMin('10');
+    setItemCost('0');
+    setItemSupplier('');
+    setItemActive(true);
+    setItemError(null);
+    setItemModalOpen(true);
+  }
+
+  function openEditItemModal(item: InventoryItem) {
+    setEditingItem(item);
+    setItemName(item.name);
+    setItemDesc(item.description);
+    setItemUnit(item.unit);
+    setItemQty(formatNumberForInput(item.currentQuantity));
+    setItemMin(formatNumberForInput(item.minimumQuantity));
+    setItemCost(formatNumberForInput(item.unitCost));
+    setItemSupplier(item.supplier);
+    setItemActive(item.active);
+    setItemError(null);
+    setItemModalOpen(true);
+  }
+
+  function openDeleteItemModal(item: InventoryItem) {
+    setDeleteTarget(item);
+    setDeleteError(null);
+  }
+
+  async function handleSaveItem() {
+    setItemError(null);
+    const cleanName = itemName.trim();
+    if (!cleanName) {
+      setItemError('Informe o nome do insumo.');
+      return;
+    }
+
+    const parsedQty = parseDecimalInput(itemQty);
+    const parsedMin = parseDecimalInput(itemMin);
+    const parsedCost = parseDecimalInput(itemCost);
+
+    if (
+      !Number.isFinite(parsedQty) ||
+      parsedQty < 0 ||
+      !Number.isFinite(parsedMin) ||
+      parsedMin < 0 ||
+      !Number.isFinite(parsedCost) ||
+      parsedCost < 0
+    ) {
+      setItemError('Informe valores numéricos válidos (maiores ou iguais a zero).');
+      return;
+    }
+
+    setSavingItem(true);
+    const res = await saveInventoryItem({
+      id: editingItem?.id,
+      name: cleanName,
       description: itemDesc.trim(),
       unit: itemUnit,
-      currentQuantity: Number(itemQty.replace(',', '.')) || 0,
-      minimumQuantity: Number(itemMin.replace(',', '.')) || 0,
-      unitCost: Number(itemCost.replace(',', '.')) || 0,
+      currentQuantity: parsedQty,
+      minimumQuantity: parsedMin,
+      unitCost: parsedCost,
       supplier: itemSupplier.trim() || 'Fornecedor local',
-      active: true,
+      active: editingItem ? itemActive : true,
     });
-    showFeedback(res.message, !res.ok);
-    if (res.ok) {
-      setItemModalOpen(false);
-      setItemName('');
-      setItemDesc('');
-      setItemSupplier('');
+    setSavingItem(false);
+
+    if (!res.ok) {
+      setItemError(res.message);
+      return;
     }
+
+    setItemModalOpen(false);
+    setEditingItem(null);
+    showFeedback(res.message, false);
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+
+    setDeletingItem(true);
+    const res = await deleteInventoryItem(deleteTarget.id);
+    setDeletingItem(false);
+
+    if (!res.ok) {
+      setDeleteError(res.message);
+      return;
+    }
+
+    setDeleteTarget(null);
+    showFeedback(res.message, false);
   }
 
   function handleRecordMovement() {
@@ -110,6 +219,37 @@ export function InventoryPage() {
       setMovQty('');
       setMovReason('');
     }
+  }
+
+  function renderStatusBadge(item: InventoryItem) {
+    if (!item.active) {
+      return (
+        <span className="rounded-full bg-[#2A2A2A] px-2.5 py-0.5 text-[11px] font-bold text-[#A5A5A5]">
+          Inativo
+        </span>
+      );
+    }
+    const isZero = item.currentQuantity <= 0;
+    const isLow = !isZero && item.currentQuantity <= item.minimumQuantity;
+    if (isZero) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#EF4444]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#F87171]">
+          <AlertTriangle className="h-3 w-3" /> Sem Estoque
+        </span>
+      );
+    }
+    if (isLow) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+          <AlertTriangle className="h-3 w-3" /> Estoque Baixo
+        </span>
+      );
+    }
+    return (
+      <span className="rounded-full bg-[#16C75B]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#22E06B]">
+        Normal
+      </span>
+    );
   }
 
   return (
@@ -181,23 +321,24 @@ export function InventoryPage() {
           ))}
         </div>
 
-        {can('inventory', 'create') && (
-          <div className="flex gap-2">
+        {canCreate && (
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              disabled={inventoryItems.length === 0}
               onClick={() => {
                 setMovItemId(inventoryItems[0]?.id ?? '');
                 setMovModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#FFC800]/40 bg-[#FFC800]/10 px-3.5 py-2 text-xs font-bold text-[#FFC800] hover:bg-[#FFC800]/20"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#FFC800]/40 bg-[#FFC800]/10 px-3.5 py-2 text-xs font-bold text-[#FFC800] transition hover:bg-[#FFC800]/20 disabled:cursor-not-allowed disabled:opacity-45"
             >
               <ArrowDownUp className="h-4 w-4" />
               Movimentar Estoque
             </button>
             <button
               type="button"
-              onClick={() => setItemModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFC800] px-4 py-2 text-xs font-extrabold text-[#080808] hover:bg-[#F4B900]"
+              onClick={openNewItemModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFC800] px-4 py-2 text-xs font-extrabold text-[#080808] transition hover:bg-[#F4B900]"
             >
               <Plus className="h-4 w-4" />
               Novo Insumo
@@ -227,29 +368,108 @@ export function InventoryPage() {
               icon={<Boxes className="h-6 w-6" />}
             />
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-[#262626] bg-[#161616]">
-              <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#242424] bg-[#121212] text-[11px] font-semibold text-[#8E8E8E]">
-                    <th className="px-4 py-3">Insumo</th>
-                    <th className="px-4 py-3">Fornecedor</th>
-                    <th className="px-4 py-3">Saldo Atual</th>
-                    <th className="px-4 py-3">Mínimo</th>
-                    <th className="px-4 py-3">Custo Unit.</th>
-                    <th className="px-4 py-3">Situação</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#202020]">
-                  {filteredItems.map((item) => {
-                    const isZero = item.currentQuantity <= 0;
-                    const isLow = !isZero && item.currentQuantity <= item.minimumQuantity;
-                    return (
-                      <tr key={item.id} className="hover:bg-[#1C1C1C]">
+            <>
+              {/* Cards otimizados para mobile (< md) */}
+              <div className="space-y-3 md:hidden">
+                {filteredItems.map((item) => (
+                  <article
+                    key={item.id}
+                    className={`rounded-2xl border p-4 ${
+                      item.active
+                        ? 'border-[#262626] bg-[#161616]'
+                        : 'border-[#222222] bg-[#121212] opacity-80'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="truncate font-display text-sm font-bold text-white">
+                          {item.name}
+                        </h3>
+                        {item.description && (
+                          <p className="mt-0.5 text-[11px] text-[#8E8E8E]">{item.description}</p>
+                        )}
+                        <p className="mt-1 text-[11px] text-[#A5A5A5]">
+                          Fornecedor:{' '}
+                          <span className="text-[#D4D4D4]">{item.supplier || '—'}</span>
+                        </p>
+                      </div>
+                      <div className="shrink-0">{renderStatusBadge(item)}</div>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-[#111111] p-2.5 text-center">
+                      <div>
+                        <p className="text-[10px] text-[#8E8E8E]">Saldo Atual</p>
+                        <p className="mt-0.5 text-xs font-extrabold tabular-nums text-white">
+                          {item.currentQuantity} {item.unit}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-[#8E8E8E]">Mínimo</p>
+                        <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#BDBDBD]">
+                          {item.minimumQuantity} {item.unit}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-[#8E8E8E]">Custo Unit.</p>
+                        <p className="mt-0.5 text-xs font-bold tabular-nums text-[#FFC800]">
+                          {formatBRL(item.unitCost)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {showActionsColumn && (
+                      <div className="mt-3 flex items-center gap-2 border-t border-[#222222] pt-3">
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => openEditItemModal(item)}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#2E2E2E] bg-[#1E1E1E] px-3 py-2 text-xs font-bold text-[#E5E5E5] transition hover:border-[#FFC800] hover:text-[#FFC800]"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            Editar
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => openDeleteItemModal(item)}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 px-3 py-2 text-xs font-bold text-[#F87171] transition hover:border-[#EF4444] hover:bg-[#EF4444]/20"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Excluir
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+
+              {/* Tabela completa para tablet/desktop (md+) */}
+              <div className="hidden overflow-x-auto rounded-2xl border border-[#262626] bg-[#161616] md:block">
+                <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#242424] bg-[#121212] text-[11px] font-semibold text-[#8E8E8E]">
+                      <th className="px-4 py-3">Insumo</th>
+                      <th className="px-4 py-3">Fornecedor</th>
+                      <th className="px-4 py-3">Saldo Atual</th>
+                      <th className="px-4 py-3">Mínimo</th>
+                      <th className="px-4 py-3">Custo Unit.</th>
+                      <th className="px-4 py-3">Situação</th>
+                      {showActionsColumn && <th className="px-4 py-3 text-right">Ações</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#202020]">
+                    {filteredItems.map((item) => (
+                      <tr
+                        key={item.id}
+                        className={`hover:bg-[#1C1C1C] ${!item.active ? 'opacity-70' : ''}`}
+                      >
                         <td className="px-4 py-3">
                           <p className="font-bold text-white">{item.name}</p>
                           <p className="text-[11px] text-[#8E8E8E]">{item.description}</p>
                         </td>
-                        <td className="px-4 py-3 text-[#CFCFCF]">{item.supplier}</td>
+                        <td className="px-4 py-3 text-[#CFCFCF]">{item.supplier || '—'}</td>
                         <td className="px-4 py-3 font-extrabold tabular-nums text-white">
                           {item.currentQuantity} {item.unit}
                         </td>
@@ -259,27 +479,43 @@ export function InventoryPage() {
                         <td className="px-4 py-3 tabular-nums text-[#FFC800]">
                           {formatBRL(item.unitCost)}
                         </td>
-                        <td className="px-4 py-3">
-                          {isZero ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#EF4444]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#F87171]">
-                              <AlertTriangle className="h-3 w-3" /> Sem Estoque
-                            </span>
-                          ) : isLow ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
-                              <AlertTriangle className="h-3 w-3" /> Estoque Baixo
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-[#16C75B]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#22E06B]">
-                              Normal
-                            </span>
-                          )}
-                        </td>
+                        <td className="px-4 py-3">{renderStatusBadge(item)}</td>
+                        {showActionsColumn && (
+                          <td className="px-4 py-3">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditItemModal(item)}
+                                  title={`Editar ${item.name}`}
+                                  aria-label={`Editar ${item.name}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#2C2C2C] bg-[#1E1E1E] px-2.5 py-1.5 text-[11px] font-semibold text-[#D4D4D4] transition hover:border-[#FFC800] hover:text-[#FFC800]"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5" />
+                                  <span>Editar</span>
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => openDeleteItemModal(item)}
+                                  title={`Excluir ${item.name}`}
+                                  aria-label={`Excluir ${item.name}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#2C2C2C] bg-[#1E1E1E] px-2.5 py-1.5 text-[11px] font-semibold text-[#9C9C9C] transition hover:border-[#EF4444] hover:bg-[#EF4444]/10 hover:text-[#F87171]"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Excluir</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        )}
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -392,35 +628,59 @@ export function InventoryPage() {
         </div>
       )}
 
-      {/* Modal Novo Insumo */}
+      {/* Modal Cadastrar / Editar Insumo */}
       <AdminModal
         open={itemModalOpen}
-        onClose={() => setItemModalOpen(false)}
-        title="Cadastrar Insumo"
+        onClose={() => {
+          if (!savingItem) {
+            setItemModalOpen(false);
+            setEditingItem(null);
+          }
+        }}
+        title={editingItem ? 'Editar Insumo' : 'Cadastrar Insumo'}
         size="md"
         footer={
           <>
             <button
               type="button"
-              onClick={() => setItemModalOpen(false)}
-              className="rounded-xl border border-[#2E2E2E] bg-[#1A1A1A] px-4 py-2 text-xs text-[#D4D4D4]"
+              disabled={savingItem}
+              onClick={() => {
+                setItemModalOpen(false);
+                setEditingItem(null);
+              }}
+              className="rounded-xl border border-[#2E2E2E] bg-[#1A1A1A] px-4 py-2 text-xs text-[#D4D4D4] disabled:opacity-50"
             >
               Cancelar
             </button>
             <button
               type="button"
-              onClick={handleCreateItem}
-              className="rounded-xl bg-[#FFC800] px-5 py-2 text-xs font-extrabold text-[#080808]"
+              disabled={savingItem}
+              onClick={() => void handleSaveItem()}
+              className="rounded-xl bg-[#FFC800] px-5 py-2 text-xs font-extrabold text-[#080808] transition hover:bg-[#F4B900] disabled:opacity-50"
             >
-              Salvar Insumo
+              {savingItem
+                ? 'Salvando...'
+                : editingItem
+                  ? 'Salvar Alterações'
+                  : 'Salvar Insumo'}
             </button>
           </>
         }
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {itemError && (
+            <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200 sm:col-span-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+              <span>{itemError}</span>
+            </div>
+          )}
+
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">Nome *</label>
+            <label htmlFor="inv-name" className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+              Nome *
+            </label>
             <input
+              id="inv-name"
               type="text"
               value={itemName}
               onChange={(e) => setItemName(e.target.value)}
@@ -429,22 +689,29 @@ export function InventoryPage() {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">Descrição</label>
+            <label htmlFor="inv-desc" className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+              Descrição
+            </label>
             <input
+              id="inv-desc"
               type="text"
               value={itemDesc}
               onChange={(e) => setItemDesc(e.target.value)}
+              placeholder="Ex: Pacote 1 kg, fatiado"
               className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">Unidade</label>
+            <label htmlFor="inv-unit" className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+              Unidade
+            </label>
             <select
+              id="inv-unit"
               value={itemUnit}
               onChange={(e) => setItemUnit(e.target.value as StockUnit)}
-              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none"
             >
-              {(['un', 'kg', 'g', 'L', 'ml', 'cx', 'pct'] as StockUnit[]).map((u) => (
+              {STOCK_UNITS.map((u) => (
                 <option key={u} value={u}>
                   {u}
                 </option>
@@ -452,44 +719,137 @@ export function InventoryPage() {
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">Fornecedor</label>
+            <label
+              htmlFor="inv-supplier"
+              className="mb-1 block text-xs font-semibold text-[#CFCFCF]"
+            >
+              Fornecedor
+            </label>
             <input
+              id="inv-supplier"
               type="text"
               value={itemSupplier}
               onChange={(e) => setItemSupplier(e.target.value)}
-              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white"
+              placeholder="Ex: Distribuidora Central"
+              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">Qtd. Atual</label>
+            <label htmlFor="inv-qty" className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+              Qtd. Atual
+            </label>
             <input
+              id="inv-qty"
               type="text"
+              inputMode="decimal"
               value={itemQty}
               onChange={(e) => setItemQty(e.target.value)}
-              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">Qtd. Mínima</label>
+            <label htmlFor="inv-min" className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+              Qtd. Mínima
+            </label>
             <input
+              id="inv-min"
               type="text"
+              inputMode="decimal"
               value={itemMin}
               onChange={(e) => setItemMin(e.target.value)}
-              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none"
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
+            <label htmlFor="inv-cost" className="mb-1 block text-xs font-semibold text-[#CFCFCF]">
               Custo Unitário (R$)
             </label>
             <input
+              id="inv-cost"
               type="text"
+              inputMode="decimal"
               value={itemCost}
               onChange={(e) => setItemCost(e.target.value)}
-              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-[#2B2B2B] bg-[#0D0D0D] px-3 py-2 text-xs text-white focus:border-[#FFC800] focus:outline-none"
             />
           </div>
+
+          {editingItem && (
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#262626] bg-[#111111] px-3 py-2.5 text-xs text-[#D4D4D4] sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={itemActive}
+                onChange={(e) => setItemActive(e.target.checked)}
+                className="h-4 w-4 accent-[#FFC800]"
+              />
+              <span>Insumo ativo (incluir nos alertas de estoque baixo e zerado)</span>
+            </label>
+          )}
         </div>
+      </AdminModal>
+
+      {/* Modal Confirmar Exclusão */}
+      <AdminModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingItem) setDeleteTarget(null);
+        }}
+        title="Excluir Insumo"
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={deletingItem}
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-xl border border-[#2E2E2E] bg-[#1A1A1A] px-4 py-2 text-xs text-[#D4D4D4] disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={deletingItem}
+              onClick={() => void handleConfirmDelete()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#EF4444] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#DC2626] disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deletingItem ? 'Excluindo...' : 'Excluir Insumo'}
+            </button>
+          </>
+        }
+      >
+        {deleteTarget && (
+          <div className="space-y-3 text-xs text-[#D4D4D4]">
+            {deleteError && (
+              <div className="flex items-start gap-2 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3 text-xs text-red-200">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
+            <p className="leading-relaxed">
+              Tem certeza que deseja excluir o insumo{' '}
+              <strong className="text-white">{deleteTarget.name}</strong>?
+            </p>
+
+            <div className="rounded-xl border border-[#262626] bg-[#111111] p-3 text-[11px] text-[#A5A5A5]">
+              <p>
+                Saldo atual:{' '}
+                <strong className="text-white">
+                  {deleteTarget.currentQuantity} {deleteTarget.unit}
+                </strong>
+              </p>
+              <p className="mt-1">
+                Fornecedor: <strong className="text-white">{deleteTarget.supplier || '—'}</strong>
+              </p>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-[#F87171]">
+              Esta ação remove permanentemente o insumo e o histórico de movimentações vinculado a
+              ele.
+            </p>
+          </div>
+        )}
       </AdminModal>
 
       {/* Modal Movimentação */}
@@ -550,6 +910,7 @@ export function InventoryPage() {
             <label className="mb-1 block text-xs font-semibold text-[#CFCFCF]">Quantidade *</label>
             <input
               type="text"
+              inputMode="decimal"
               value={movQty}
               onChange={(e) => setMovQty(e.target.value)}
               placeholder="Ex: 10"

@@ -298,7 +298,19 @@ export const adminBackendClient = {
     return adminRequest<{ ok: boolean }>(`/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
   saveInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'> & { id?: string }) {
+    if (item.id) {
+      return adminRequest<{ ok: boolean }>(`/inventory/items/${encodeURIComponent(item.id)}`, {
+        method: 'PUT',
+        body: item,
+      });
+    }
     return adminRequest<{ ok: boolean }>('/inventory/items', { method: 'POST', body: item });
+  },
+  deleteInventoryItem(id: string) {
+    return adminRequest<{ ok: boolean; deleted_id?: string }>(
+      `/inventory/items/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
   },
   recordStockMovement(
     itemId: string,

@@ -185,7 +185,10 @@ interface AdminStoreContextValue {
   toggleProductAvailability: (productId: string) => { ok: boolean; message: string };
   deleteProduct: (productId: string) => { ok: boolean; message: string };
 
-  saveInventoryItem: (item: Omit<InventoryItem, 'id' | 'updatedAt'> & { id?: string }) => { ok: boolean; message: string };
+  saveInventoryItem: (
+    item: Omit<InventoryItem, 'id' | 'updatedAt'> & { id?: string }
+  ) => Promise<{ ok: boolean; message: string }>;
+  deleteInventoryItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
   recordStockMovement: (
     itemId: string,
     type: StockMovementType,
@@ -1232,24 +1235,152 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
 
   // ---------------- Estoque ----------------
   const saveInventoryItem = useCallback(
-    (item: Omit<InventoryItem, 'id' | 'updatedAt'> & { id?: string }) => {
-      if (!item.name.trim()) return { ok: false, message: 'Nome do insumo é obrigatório.' };
+    async (
+      item: Omit<InventoryItem, 'id' | 'updatedAt'> & { id?: string }
+    ): Promise<{ ok: boolean; message: string }> => {
+      const cleanName = item.name.trim();
+      if (!cleanName) return { ok: false, message: 'Nome do insumo é obrigatório.' };
+      if (
+        !Number.isFinite(item.currentQuantity) ||
+        item.currentQuantity < 0 ||
+        !Number.isFinite(item.minimumQuantity) ||
+        item.minimumQuantity < 0 ||
+        !Number.isFinite(item.unitCost) ||
+        item.unitCost < 0
+      ) {
+        return {
+          ok: false,
+          message: 'Quantidades e custo unitário devem ser valores numéricos maiores ou iguais a zero.',
+        };
+      }
+
+      const payload: Omit<InventoryItem, 'id' | 'updatedAt'> & { id?: string } = {
+        ...item,
+        name: cleanName,
+        description: item.description.trim(),
+        supplier: item.supplier.trim(),
+        currentQuantity: roundMoney(item.currentQuantity),
+        minimumQuantity: roundMoney(item.minimumQuantity),
+        unitCost: roundMoney(item.unitCost),
+      };
+
       if (mode === 'live') {
-        return runLiveBackend(`Salvar insumo "${item.name}"`, () =>
-          adminBackendClient.saveInventoryItem(item)
-        );
+        if (!isLiveAuthenticated) {
+          return {
+            ok: false,
+            message: 'Entre com sua conta da lanchonete para cadastrar ou editar insumos.',
+          };
+        }
+        try {
+          await adminBackendClient.saveInventoryItem(payload);
+          await refreshAll();
+          return {
+            ok: true,
+            message: payload.id
+              ? `Insumo "${cleanName}" atualizado com sucesso!`
+              : `Insumo "${cleanName}" cadastrado com sucesso!`,
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            message:
+              err instanceof Error
+                ? err.message
+                : payload.id
+                  ? 'Não foi possível atualizar o insumo agora.'
+                  : 'Não foi possível cadastrar o insumo agora.',
+          };
+        }
       }
+
       const nowIso = new Date().toISOString();
-      if (item.id) {
+      if (payload.id) {
+        const existing = demoInvItems.find((i) => i.id === payload.id);
         setDemoInvItems((prev) =>
-          prev.map((i) => (i.id === item.id ? { ...item, id: item.id, updatedAt: nowIso } : i))
+          prev.map((i) => (i.id === payload.id ? { ...payload, id: payload.id, updatedAt: nowIso } : i))
         );
-        return { ok: true, message: `Insumo "${item.name}" atualizado.` };
+        setDemoRecipes((prev) =>
+          prev.map((rec) => ({
+            ...rec,
+            ingredients: rec.ingredients.map((ing) =>
+              ing.itemId === payload.id
+                ? { ...ing, itemName: cleanName, unit: payload.unit }
+                : ing
+            ),
+          }))
+        );
+        appendAuditLog({
+          category: 'inventory',
+          action: `Insumo editado — ${cleanName}`,
+          targetEntity: 'Estoque',
+          targetId: cleanName,
+          beforeValue: existing
+            ? `${existing.name} • ${existing.currentQuantity} ${existing.unit}`
+            : null,
+          afterValue: `${cleanName} • ${payload.currentQuantity} ${payload.unit}`,
+        });
+        return { ok: true, message: `Insumo "${cleanName}" atualizado.` };
       }
-      setDemoInvItems((prev) => [{ ...item, id: `inv-${Date.now()}`, updatedAt: nowIso }, ...prev]);
-      return { ok: true, message: `Insumo "${item.name}" cadastrado.` };
+
+      setDemoInvItems((prev) => [{ ...payload, id: `inv-${Date.now()}`, updatedAt: nowIso }, ...prev]);
+      appendAuditLog({
+        category: 'inventory',
+        action: `Insumo cadastrado — ${cleanName}`,
+        targetEntity: 'Estoque',
+        targetId: cleanName,
+        afterValue: `${payload.currentQuantity} ${payload.unit}`,
+      });
+      return { ok: true, message: `Insumo "${cleanName}" cadastrado.` };
     },
-    [mode, runLiveBackend]
+    [mode, isLiveAuthenticated, refreshAll, demoInvItems, appendAuditLog]
+  );
+
+  const deleteInventoryItem = useCallback(
+    async (itemId: string): Promise<{ ok: boolean; message: string }> => {
+      if (mode === 'live') {
+        if (!isLiveAuthenticated) {
+          return {
+            ok: false,
+            message: 'Entre com sua conta de Proprietário para excluir insumos.',
+          };
+        }
+        try {
+          const target = liveInvItems.find((i) => i.id === itemId);
+          await adminBackendClient.deleteInventoryItem(itemId);
+          await refreshAll();
+          const label = target?.name ? `"${target.name}"` : 'Insumo';
+          return { ok: true, message: `Insumo ${label} excluído do estoque.` };
+        } catch (err) {
+          return {
+            ok: false,
+            message:
+              err instanceof Error ? err.message : 'Não foi possível excluir o insumo agora.',
+          };
+        }
+      }
+
+      const target = demoInvItems.find((i) => i.id === itemId);
+      if (!target) return { ok: false, message: 'Insumo não encontrado.' };
+
+      setDemoInvItems((prev) => prev.filter((i) => i.id !== itemId));
+      setDemoInvMovements((prev) => prev.filter((m) => m.itemId !== itemId));
+      setDemoRecipes((prev) =>
+        prev.map((rec) => ({
+          ...rec,
+          ingredients: rec.ingredients.filter((ing) => ing.itemId !== itemId),
+        }))
+      );
+      appendAuditLog({
+        category: 'inventory',
+        action: `Insumo excluído — ${target.name}`,
+        targetEntity: 'Estoque',
+        targetId: target.name,
+        beforeValue: `${target.currentQuantity} ${target.unit}`,
+        afterValue: 'Excluído',
+      });
+      return { ok: true, message: `Insumo "${target.name}" excluído do estoque.` };
+    },
+    [mode, isLiveAuthenticated, liveInvItems, demoInvItems, refreshAll, appendAuditLog]
   );
 
   const recordStockMovement = useCallback(
@@ -1882,6 +2013,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       toggleProductAvailability,
       deleteProduct,
       saveInventoryItem,
+      deleteInventoryItem,
       recordStockMovement,
       saveProductRecipe,
       addFinancialTransaction,
@@ -1947,6 +2079,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       toggleProductAvailability,
       deleteProduct,
       saveInventoryItem,
+      deleteInventoryItem,
       recordStockMovement,
       saveProductRecipe,
       addFinancialTransaction,
