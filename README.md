@@ -1,92 +1,169 @@
 # Lanchonete Martins
 
-Sistema de delivery da Lanchonete Martins, desenvolvido pela Sanyr Tecnologia: catálogo digital para o cliente, painel de gestão para a equipe e atendimento automatizado no WhatsApp.
+Catálogo digital, gestão operacional e atendimento automatizado pelo WhatsApp desenvolvidos pela Sanyr Tecnologia com React, TypeScript e Supabase.
 
-O cliente monta o pedido pelo catálogo, o pedido cai no painel em tempo real, a cozinha recebe a comanda e o atendimento no WhatsApp responde dúvidas, confirma o pedido e recebe o comprovante Pix.
+## Visão geral
 
-## Catálogo (cliente)
+A aplicação integra três frentes de operação da lanchonete:
 
-- Cardápio com busca, categorias e produtos em destaque, com status de loja aberta/fechada em tempo real
-- Personalização de itens: variações (tamanhos), grupos de adicionais com limite e observações
-- Carrinho salvo no aparelho e reconciliado com a disponibilidade real da API
-- Horários separados para balcão e delivery: se a loja está aberta mas o delivery ainda não começou, o pedido trava em retirada no balcão (regra validada também no servidor)
-- Checkout com entrega ou retirada, Pix ou dinheiro com troco, e histórico de pedidos
+- **Catálogo digital (cliente):** consulta ao cardápio em tempo real, personalização de itens (variações e adicionais), carrinho persistido no dispositivo e envio de pedidos.
+- **Painel administrativo (`/admin`):** gestão de pedidos, tela de preparo da cozinha (KDS), cardápio, estoque, financeiro, clientes, equipe, atendimento no WhatsApp e configurações do assistente.
+- **Atendimento no WhatsApp:** integração com Edge Functions no Supabase, Evolution Go e OpenRouter para responder dúvidas sobre o cardápio real, confirmar pedidos, enviar a comanda à cozinha e encaminhar casos que exigem conferência humana.
 
-## Painel administrativo
+## Capturas de tela
 
-Acesso em `/admin`, com login e 4 perfis de permissão (proprietário, gerente, atendente e cozinha). São 13 módulos:
+Todas as imagens abaixo são capturas reais da interface executada localmente em ambiente isolado com dados demonstrativos fictícios (sem exposição de dados reais do estabelecimento ou de clientes).
 
-| Módulo | O que faz |
+| Catálogo digital (mobile) | Painel administrativo — Visão geral |
 | --- | --- |
-| Visão geral | Vendas e pedidos do dia, ticket médio, gráfico de 7/30/90 dias |
-| Pedidos | Fila em tempo real, mudança de estágio, impressão e cancelamento |
-| Cozinha (KDS) | Tela de preparo em tela cheia, com alerta de pedido novo |
-| WhatsApp | Instâncias de atendimento e cozinha (QR Code) e central de conversas |
-| Cardápio | Categorias, produtos, variações, adicionais e fotos |
-| Estoque | Insumos, alerta de estoque baixo e movimentações |
-| Financeiro | Caixa, receitas por forma de pagamento e despesas |
-| Clientes | Base montada a partir dos pedidos, com histórico e frequência |
-| Relatórios | Vendas e cancelamentos, com exportação em CSV |
-| Equipe | Usuários do painel e perfil de cada um |
-| Minha loja | Dados da lanchonete, horários de balcão/delivery e chave Pix |
-| Assistente IA | Configuração do atendente do WhatsApp: regras, FAQ e link do catálogo |
-| Configurações | Telefone do catálogo, auditoria e parâmetros gerais |
+| <img src="docs/screenshots/01-catalogo-mobile.png" alt="Catálogo digital em dispositivo móvel" width="240" /> | ![Painel administrativo — Visão geral](docs/screenshots/02-painel-dashboard.png) |
+| Busca, categorias, foto real do produto e adição ao carrinho | Indicadores diários, curva de vendas (7/30/90 dias) e status da loja |
 
-## Atendimento no WhatsApp
+| Gestão de pedidos | Cozinha (KDS) |
+| --- | --- |
+| ![Gestão e acompanhamento de pedidos](docs/screenshots/03-gestao-pedidos.png) | ![Tela da cozinha (KDS)](docs/screenshots/04-cozinha-kds.png) |
+| Fila de pedidos com filtros por status, pagamento e canal | Quadro de preparo em 4 estágios com alertas de atraso e tela cheia |
 
-O atendente automático (`martins-assistant`) responde com base no cardápio, nos preços e nos horários reais cadastrados no painel. Quando o cliente confirma o pedido, ele envia a comanda formatada para o WhatsApp da cozinha e a chave Pix para o cliente.
+| Dashboard financeiro | Central de atendimento no WhatsApp |
+| --- | --- |
+| ![Dashboard financeiro](docs/screenshots/05-dashboard-financeiro.png) | ![Central de atendimento no WhatsApp](docs/screenshots/06-atendimento-whatsapp.png) |
+| Faturamento, recebimentos por Pix/dinheiro e despesas por categoria | Conversas do assistente, pedido vinculado e transferência para humano |
 
-Sobre o comprovante Pix: a IA lê a imagem ou PDF enviado, extrai o valor e compara com o total do pedido. Isso não confirma pagamento — quem confirma é o proprietário, conferindo a entrada na conta bancária. Se o valor não bater ou o comprovante estiver ilegível, a conversa vai para atendimento humano. O mesmo acontece se o cliente digitar "atendente" ou se alguém da equipe responder manualmente: a IA pausa até ser reativada.
+## Principais funcionalidades
 
-## Arquitetura
+### Catálogo do cliente
+
+- Cardápio com busca, filtro por categoria, produtos em destaque e status de loja aberta/fechada carregados da API (`src/pages/HomePage.tsx`, `src/pages/MenuPage.tsx`).
+- Personalização de produtos com variações (tamanhos), grupos de adicionais com regras de seleção e observações por item (`src/components/products/ProductDetailsModal.tsx`, `src/components/products/AcaiBuilder.tsx`).
+- Carrinho salvo no navegador e reconciliado com a disponibilidade atual da API (`src/contexts/CartContext.tsx`, `src/services/cartStorage.ts`).
+- Regras independentes de horário para balcão e delivery: quando o balcão está aberto fora do horário de entrega, o checkout restringe o pedido para retirada (`src/pages/CheckoutPage.tsx`).
+- Checkout com entrega ou retirada, pagamento em Pix ou dinheiro e histórico local de pedidos (`src/pages/OrdersPage.tsx`).
+
+### Painel administrativo (`/admin`)
+
+Protegido por Supabase Auth com expiração de sessão por inatividade (`src/admin/utils/sessionTimeout.ts`) e matriz de permissões por perfil (`owner`, `manager`, `attendant`, `kitchen` em `src/admin/utils/permissions.ts`). Módulos implementados em `src/admin/AdminApp.tsx`:
+
+| Módulo | Rota | Escopo implementado |
+| --- | --- | --- |
+| Visão geral | `/admin` | Vendas, pedidos do dia, ticket médio, ranking de produtos e gráfico de 7/30/90 dias |
+| Pedidos | `/admin/pedidos` | Fila operacional, filtros por período/pagamento/canal, criação manual e transição controlada de status |
+| Cozinha (KDS) | `/admin/cozinha` | Quadro por estágio (Aguardando, Em Preparação, Prontos, Finalizados), cronômetro e alerta de atraso |
+| WhatsApp | `/admin/whatsapp` | Conexões das instâncias, fila de conversas, histórico e transferência entre bot e atendente humano |
+| Cardápio | `/admin/cardapio` | Gestão de categorias, produtos, variações, adicionais e upload validado de imagens |
+| Estoque | `/admin/estoque` | Cadastro de insumos, alertas de estoque mínimo e registro de movimentações |
+| Financeiro | `/admin/financeiro` | Faturamento bruto/líquido, recebimentos (Pix/dinheiro), despesas por categoria e fechamento diário |
+| Clientes | `/admin/clientes` | Histórico de pedidos e recorrência derivados da base de pedidos |
+| Relatórios | `/admin/relatorios` | Consolidado de vendas e cancelamentos com exportação CSV protegida contra formula injection |
+| Equipe | `/admin/equipe` | Usuários do painel e controle de perfis de acesso |
+| Minha loja | `/admin/minha-loja` | Dados do estabelecimento, horários de balcão/delivery e configuração mascarada de chave Pix |
+| Assistente IA | `/admin/assistente-ia` | Regras de atendimento, FAQ, palavras-chave de transferência humana e pausa automática |
+| Configurações | `/admin/configuracoes` | Parâmetros gerais, saúde dos serviços e trilha de auditoria |
+| Meu plano | `/admin/meu-plano` | Acompanhamento de plano, consumo, faturas e regras de tolerância de assinatura |
+
+## Tecnologias utilizadas
+
+- **Frontend:** React 19, TypeScript 5.8, Vite 6, React Router 7, Tailwind CSS v4, Lucide React
+- **Backend e persistência:** Supabase (PostgreSQL com RLS, Auth, Storage, Realtime e Edge Functions em Deno)
+- **Mensageria e IA:** Evolution Go (WhatsApp) e OpenRouter
+- **Hospedagem:** Vercel (com cabeçalhos de segurança e CSP em `vercel.json`)
+
+## Arquitetura geral
 
 ```mermaid
 flowchart LR
-    CAT["Catálogo digital"] --> EDGE["Supabase Edge Functions"]
-    ADM["Painel administrativo"] --> EDGE
-    EDGE <--> DB[("PostgreSQL + RLS")]
-    EDGE <--> EVO["Evolution Go (WhatsApp)"]
-    EDGE <--> AI["OpenRouter (texto e visão)"]
+    CAT["Catálogo digital (React SPA)"] --> API["Edge Function: martins-api"]
+    ADM["Painel /admin (React SPA)"] --> ADMIN_API["Edge Function: martins-admin"]
+    API <--> DB[("PostgreSQL + RLS")]
+    ADMIN_API <--> DB
+    ASST["Edge Function: martins-assistant"] <--> DB
+    ASST <--> EVO["Evolution Go (WhatsApp)"]
+    ASST <--> AI["OpenRouter (texto e visão)"]
 ```
 
-- **Frontend:** React 19, TypeScript, Vite, React Router e Tailwind CSS v4, hospedado na Vercel
-- **Backend:** Supabase — PostgreSQL, Auth, Storage e Edge Functions em Deno (`martins-api`, `martins-admin` e `martins-assistant`)
-- **WhatsApp e IA:** Evolution Go e OpenRouter
+Este repositório contém a aplicação frontend (`src/`), os scripts de verificação (`scripts/`) e os snapshots/migrations SQL de segurança (`docs/sql/`). O código das Edge Functions em Deno (`martins-api`, `martins-admin`, `martins-assistant` e `martins-billing`) é implantado no projeto Supabase privado e não está versionado neste repositório público.
+
+### Estrutura de diretórios
+
+```text
+├── docs/
+│   ├── screenshots/  # capturas reais da interface com dados fictícios
+│   └── sql/          # políticas RLS, hardening de segurança, OTP e billing
+├── public/images/    # imagens otimizadas da marca, categorias e produtos
+├── scripts/          # testes de regras de negócio, controles de segurança e assinatura
+├── src/
+│   ├── pages/        # home, cardápio, checkout e meus pedidos
+│   ├── components/   # carrinho, checkout, layout, navegação e modais de produto
+│   ├── contexts/     # catálogo, carrinho e notificações
+│   ├── services/     # cliente HTTP (martinsApi), mapeamento e storage local
+│   ├── utils/        # preços, validação de URLs, formatação e payload de pedido
+│   └── admin/        # autenticação, permissões RBAC, clientes de API e módulos do painel
+└── vercel.json       # CSP, cabeçalhos HTTP de segurança e rewrites da SPA
+```
+
+## Decisões que tomei
+
+### 1. Preço calculado no servidor
+
+O frontend calcula totais apenas para exibição imediata no carrinho, mas nunca envia preços unitários ou valor total como fonte de verdade ao registrar o pedido. Em `src/types/index.ts` (`CreateOrderPayload` e `CreateOrderItemPayload`) e `src/utils/whatsapp.ts` (`buildCreateOrderPayload`), o corpo enviado para `POST /orders` contém apenas `product_id`, `variant_id`, `addon_id` e quantidades — comportamento coberto por asserção explícita em `scripts/test-business-rules.mjs` (`'price' in payload.items[0] === false` e `'total' in payload === false`).
+
+Após a resposta da Edge Function `martins-api`, `submitOrderToApi` (`src/services/martinsApi.ts`) e `src/pages/CheckoutPage.tsx` substituem os cálculos locais pelos valores definitivos (`subtotal`, `deliveryFee` e `total`) retornados pelo servidor. Isso impede adulteração de preços via DevTools ou requisições forjadas.
+
+### 2. Idempotência no checkout
+
+Em conexões móveis instáveis, o cliente pode tocar mais de uma vez em confirmar ou repetir o envio após timeout. Para evitar pedidos duplicados, `src/pages/CheckoutPage.tsx` gera um UUID por revisão usando `generateIdempotencyKey()` (`src/utils/whatsapp.ts`) e mantém essa chave em `idempotencyKeyRef`, além da trava de submissão `isSubmitting`.
+
+Se uma tentativa falhar na rede e o cliente tentar enviar novamente o mesmo pedido revisado, o frontend envia a mesma `idempotency_key` no payload de `POST /orders`. Uma nova chave só é gerada quando o usuário altera a revisão ou após a confirmação bem-sucedida do pedido. A deduplicação da chave no banco é processada pela Edge Function `martins-api`.
+
+### 3. A IA não confirma Pix sozinha
+
+A triagem no WhatsApp e a confirmação financeira são mantidas em camadas separadas para evitar risco de comprovantes falsos ou valores divergentes.
+
+No código deste repositório, o painel administrativo modela explicitamente o controle humano sobre o atendimento e sobre o ciclo do pedido:
+- Em `src/admin/modules/whatsapp/WhatsAppPage.tsx`, `src/admin/modules/assistant/AssistantPage.tsx` e `src/admin/contexts/AdminStoreContext.tsx`, conversas alternam entre `bot_active` e `human_active` (transferência manual via "Assumir conversa" ou pausa automática assim que um operador responde).
+- As transições de status do pedido obedecem à máquina de estados `ALLOWED_ORDER_TRANSITIONS` (`src/admin/services/adminApiContracts.ts`), aplicadas por operadores autenticados em `src/admin/modules/orders/OrderDetailDrawer.tsx`.
+- A chave Pix e configurações sensíveis ficam isoladas em `restaurant_private_settings` sob políticas RLS (`docs/sql/rls_and_security_policies.sql`), sem exposição pública.
+
+Na camada de backend (Edge Function `martins-assistant`, fora deste repositório), a leitura de imagem/PDF do comprovante serve apenas para extração e conferência inicial do valor, encaminhando divergências para atendimento humano — a confirmação efetiva do recebimento do Pix na conta permanece sob responsabilidade do proprietário.
 
 ## Segurança
 
-- Nenhuma chave privada no frontend: `service_role` e tokens ficam só nas variáveis de ambiente das Edge Functions
-- RLS no PostgreSQL: dados sensíveis (chave Pix, configurações) não são acessíveis sem autenticação
-- Preço calculado no servidor: o frontend manda só os IDs dos itens, o backend busca os preços no banco
-- Idempotência no checkout, para clique duplo ou queda de rede não duplicar pedido
-- Auditoria das ações críticas, com dados sensíveis mascarados
+- Nenhuma chave privada (`service_role`, tokens de WhatsApp ou OpenRouter) é exposta no frontend; o cliente utiliza apenas `VITE_SUPABASE_ANON_KEY` com JWT autenticado.
+- Políticas RLS, rate limiter distribuído (`private.api_rate_limits`), RPCs transacionais de estoque/configuração e trigger `guard_last_active_owner` documentados em `docs/sql/rls_and_security_policies.sql` e `docs/sql/security_hardening_migration.sql`.
+- Sanitização de URLs externas, proteção contra CSV Formula Injection e cabeçalhos CSP/HSTS em `vercel.json`, verificados por `scripts/test-security-controls.mjs`.
 
-## Como rodar
+## Como executar localmente
 
-Pré-requisitos: Node.js 20+ e um projeto no Supabase.
+Pré-requisitos: Node.js 20+ e um projeto Supabase configurado com as Edge Functions correspondentes.
 
 ```bash
 git clone https://github.com/nandorochaba/lanchonete-martins.git
 cd lanchonete-martins
 npm install
-cp .env.example .env.local   # preencha com a URL e a chave pública do seu Supabase
+cp .env.example .env.local
+```
+
+Preencha `.env.local` com as variáveis públicas do seu ambiente (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` e URLs das Edge Functions) e inicie o servidor de desenvolvimento:
+
+```bash
 npm run dev
 ```
 
-Scripts: `npm run dev`, `npm run typecheck`, `npm run build` e `npm run preview`.
+### Scripts disponíveis
 
-## Estrutura
+```bash
+npm run dev         # servidor de desenvolvimento Vite
+npm run typecheck   # verificação de tipos TypeScript (tsc -b --noEmit)
+npm run build       # compilação TypeScript + bundle de produção
+npm run preview     # pré-visualização local do build
+```
 
-```text
-src/
-├── pages/        # home, cardápio, checkout e meus pedidos
-├── components/   # catálogo: header, carrinho, checkout, modais
-├── contexts/     # catálogo, carrinho e toasts
-├── services/     # cliente da API e persistência local
-├── utils/        # formatação, busca e links de WhatsApp
-└── admin/        # painel: rotas, permissões e os 13 módulos
+### Verificações automatizadas locais
+
+```bash
+node scripts/test-security-controls.mjs     # URLs, CSV injection, timeout de sessão e CSP
+node scripts/test-subscription-module.mjs   # regras de ciclo, tolerância e isolamento multi-tenant
 ```
 
 ---
 
-Projeto da [Sanyr Tecnologia](https://sanyr.com.br) para a Lanchonete Martins.
+Projeto desenvolvido pela [Sanyr Tecnologia](https://sanyr.com.br) para a Lanchonete Martins.
