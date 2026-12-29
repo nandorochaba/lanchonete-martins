@@ -41,8 +41,10 @@ const ALLOWED_MEDIA_MIMES = new Set<string>([
   "image/webp",
   "application/pdf",
   "audio/ogg",
+  "audio/opus",
   "audio/mpeg",
   "audio/mp4",
+  "audio/aac",
   "audio/wav",
   "audio/webm",
 ]);
@@ -63,6 +65,42 @@ function isSafeWhatsAppMediaUrl(raw: unknown): boolean {
   }
 }
 
+const ALLOWED_MEDIA_INNER_KEYS_LOWER = new Set<string>([
+  "url",
+  "directpath",
+  "mediakey",
+  "mimetype",
+  "filesha256",
+  "fileencsha256",
+  "filelength",
+  "mediakeytimestamp",
+  "seconds",
+  "ptt",
+  "filename",
+  "title",
+  "pagecount",
+  "caption",
+  "streamingsidecar",
+  "waveform",
+  "scanssidecar",
+  "scanlengths",
+  "midqualityfilesha256",
+  "midqualityfileencsha256",
+  "width",
+  "height",
+  "staticurl",
+]);
+
+function isSafeDirectPath(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return false;
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("..")) {
+    return false;
+  }
+  return !/^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+}
+
 function sanitizeEvolutionMediaMessage(raw: Record<string, any> | null): Record<string, any> | null {
   if (!raw || typeof raw !== "object") return null;
   const wrapperKey = Object.keys(raw).find((k) =>
@@ -70,39 +108,33 @@ function sanitizeEvolutionMediaMessage(raw: Record<string, any> | null): Record<
   );
   if (!wrapperKey) return null;
   const inner = raw[wrapperKey];
-  if (!inner || typeof inner !== "object") return null;
+  if (!inner || typeof inner !== "object" || Array.isArray(inner)) return null;
 
-  if (inner.url !== undefined && !isSafeWhatsAppMediaUrl(inner.url)) {
-    return null;
-  }
   const fileLen = Number(inner.fileLength ?? inner.FileLength ?? 0);
   if (Number.isFinite(fileLen) && fileLen > 8_000_000) {
     return null;
   }
 
-  const allowedInnerKeys = [
-    "url",
-    "URL",
-    "directPath",
-    "DirectPath",
-    "mediaKey",
-    "MediaKey",
-    "mimetype",
-    "Mimetype",
-    "fileSha256",
-    "FileSHA256",
-    "fileEncSha256",
-    "FileEncSHA256",
-    "fileLength",
-    "FileLength",
-    "mediaKeyTimestamp",
-    "seconds",
-    "ptt",
-  ];
   const cleanInner: Record<string, unknown> = {};
-  for (const k of allowedInnerKeys) {
-    if (inner[k] !== undefined) cleanInner[k] = inner[k];
+  for (const [k, v] of Object.entries(inner)) {
+    if (v === undefined) continue;
+    const lower = k.toLowerCase();
+    if (!ALLOWED_MEDIA_INNER_KEYS_LOWER.has(lower)) continue;
+
+    if (lower === "url" || lower === "staticurl") {
+      if (v !== null && v !== "" && !isSafeWhatsAppMediaUrl(v)) {
+        return null;
+      }
+    }
+    if (lower === "directpath") {
+      if (v !== null && v !== "" && !isSafeDirectPath(v)) {
+        return null;
+      }
+    }
+
+    cleanInner[k] = v;
   }
+
   if (Object.keys(cleanInner).length === 0) return null;
   return { [wrapperKey]: cleanInner };
 }
