@@ -4,6 +4,7 @@ import {
   ChefHat,
   Clock,
   Flame,
+  Loader2,
   Maximize2,
   Minimize2,
   PackageCheck,
@@ -68,6 +69,7 @@ export function KitchenPage() {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [busyOrderIds, setBusyOrderIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -88,28 +90,87 @@ export function KitchenPage() {
     }
   }
 
-  function handleKitchenAction(order: AdminOrder, col: KitchenColumnConfig) {
-    if (!col.nextStatus) return;
+  async function handleKitchenAction(order: AdminOrder, col: KitchenColumnConfig) {
+    if (!col.nextStatus || busyOrderIds[order.id]) return;
 
-    // Se pedido ainda está em pending_confirmation, avança primeiro para confirmed -> preparing
-    if (order.status === 'pending_confirmation' && col.nextStatus === 'preparing') {
-      const first = updateOrderStatus(order.id, 'confirmed', 'Confirmado na cozinha');
-      if (!first.ok) {
-        showFloatingToast(first.message, true);
+    setBusyOrderIds((prev) => ({ ...prev, [order.id]: true }));
+    try {
+      // Correção Problema 2: clique único atômico para pending_confirmation -> confirmed -> preparing
+      if (order.status === 'pending_confirmation' && col.nextStatus === 'preparing') {
+        const res = await updateOrderStatus(
+          order.id,
+          'preparing',
+          'Preparo iniciado pela cozinha',
+          { autoConfirm: true }
+        );
+        showFloatingToast(res.message, !res.ok, { durationMs: 3500 });
         return;
       }
-      const second = updateOrderStatus(order.id, 'preparing', 'Preparo iniciado pela cozinha');
-      showFloatingToast(second.message, !second.ok);
-      return;
+
+      // Regra Cenário A (Delivery): "Marcar Pronto" libera automaticamente para entrega (ready -> out_for_delivery)
+      // e dispara uma única notificação "Seu pedido saiu para entrega!" sem exigir segundo clique.
+      if (col.id === 'preparing' && order.deliveryType === 'delivery') {
+        const res = await updateOrderStatus(
+          order.id,
+          'out_for_delivery',
+          'Pedido pronto na cozinha e liberado para entrega',
+          { autoDispatchDelivery: true }
+        );
+        showFloatingToast(res.message, !res.ok, { durationMs: 3500 });
+        return;
+      }
+
+      // Regra Cenário B (Retirada): mantém status ready e avisa o cliente para retirar no balcão
+      if (col.id === 'preparing' && order.deliveryType === 'pickup') {
+        const res = await updateOrderStatus(
+          order.id,
+          'ready',
+          'Pedido pronto para retirada no balcão'
+        );
+        showFloatingToast(res.message, !res.ok, { durationMs: 3500 });
+        return;
+      }
+
+      const targetStatus: OrderStatus =
+        col.id === 'ready' && order.deliveryType === 'delivery'
+          ? 'out_for_delivery'
+          : col.nextStatus;
+
+      const note =
+        targetStatus === 'delivered'
+          ? order.deliveryType === 'pickup'
+            ? 'Retirada confirmada no balcão'
+            : 'Entrega confirmada ao cliente'
+          : 'Atualizado pelo painel da cozinha';
+
+      const res = await updateOrderStatus(order.id, targetStatus, note);
+      showFloatingToast(res.message, !res.ok, { durationMs: 3500 });
+    } finally {
+      setBusyOrderIds((prev) => {
+        const next = { ...prev };
+        delete next[order.id];
+        return next;
+      });
     }
+  }
 
-    const targetStatus: OrderStatus =
-      col.id === 'ready' && order.deliveryType === 'delivery'
-        ? 'out_for_delivery'
-        : col.nextStatus;
-
-    const res = updateOrderStatus(order.id, targetStatus, 'Atualizado pelo painel da cozinha');
-    showFloatingToast(res.message, !res.ok, { durationMs: 3500 });
+  async function handleConfirmDelivery(order: AdminOrder) {
+    if (order.status !== 'out_for_delivery' || busyOrderIds[order.id]) return;
+    setBusyOrderIds((prev) => ({ ...prev, [order.id]: true }));
+    try {
+      const res = await updateOrderStatus(
+        order.id,
+        'delivered',
+        'Entrega efetivamente concluída ao cliente'
+      );
+      showFloatingToast(res.message, !res.ok, { durationMs: 3500 });
+    } finally {
+      setBusyOrderIds((prev) => {
+        const next = { ...prev };
+        delete next[order.id];
+        return next;
+      });
+    }
   }
 
   const activeKitchenOrders = useMemo(
@@ -319,26 +380,99 @@ export function KitchenPage() {
                           </div>
                         )}
 
+                        {/* Distinção clara na coluna Finalizados entre Em Entrega vs Entregue */}
+                        {col.id === 'finished' && (
+                          <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#262626] pt-2.5">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                order.status === 'out_for_delivery'
+                                  ? 'border border-sky-500/40 bg-sky-500/15 text-sky-300'
+                                  : 'border border-[#16C75B]/40 bg-[#16C75B]/15 text-[#22E06B]'
+                              }`}
+                            >
+                              {order.status === 'out_for_delivery' ? (
+                                <>
+                                  <Truck className="h-3 w-3" /> Em Entrega (aguardando confirmação)
+                                </>
+                              ) : (
+                                <>
+                                  <CheckCircle2 className="h-3 w-3" />{' '}
+                                  {order.deliveryType === 'pickup' ? 'Retirado' : 'Entregue'}
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        )}
+
+                        {col.id === 'finished' &&
+                          order.status === 'out_for_delivery' &&
+                          can('orders', 'edit') && (
+                            <button
+                              type="button"
+                              disabled={Boolean(busyOrderIds[order.id])}
+                              onClick={() => void handleConfirmDelivery(order)}
+                              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 py-2.5 text-xs font-extrabold text-white transition hover:bg-violet-600 active:scale-[0.98] disabled:opacity-60"
+                            >
+                              {busyOrderIds[order.id] ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="h-4 w-4" />
+                              )}
+                              {busyOrderIds[order.id]
+                                ? 'Confirmando...'
+                                : 'Confirmar Entrega Concluída'}
+                            </button>
+                          )}
+
                         {/* Botão grande tátil */}
                         {col.actionLabel && can('kitchen', 'edit') && (
-                          <button
-                            type="button"
-                            onClick={() => handleKitchenAction(order, col)}
-                            className={`mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold transition active:scale-[0.98] ${
-                              col.id === 'waiting'
-                                ? 'bg-[#FFC800] text-[#080808] hover:bg-[#F4B900]'
+                          <div className="mt-4 space-y-1.5">
+                            <button
+                              type="button"
+                              disabled={Boolean(busyOrderIds[order.id])}
+                              onClick={() => void handleKitchenAction(order, col)}
+                              className={`flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold transition active:scale-[0.98] disabled:opacity-60 ${
+                                col.id === 'waiting'
+                                  ? 'bg-[#FFC800] text-[#080808] hover:bg-[#F4B900]'
+                                  : col.id === 'preparing'
+                                    ? 'bg-[#16C75B] text-[#052911] hover:bg-emerald-400'
+                                    : 'bg-violet-500 text-white hover:bg-violet-600'
+                              }`}
+                            >
+                              {busyOrderIds[order.id] ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <>
+                                  {col.id === 'waiting' && <Flame className="h-4 w-4" />}
+                                  {col.id === 'preparing' &&
+                                    (order.deliveryType === 'delivery' ? (
+                                      <Truck className="h-4 w-4" />
+                                    ) : (
+                                      <PackageCheck className="h-4 w-4" />
+                                    ))}
+                                  {col.id === 'ready' && <CheckCircle2 className="h-4 w-4" />}
+                                </>
+                              )}
+                              {busyOrderIds[order.id]
+                                ? 'Salvando...'
                                 : col.id === 'preparing'
-                                  ? 'bg-[#16C75B] text-[#052911] hover:bg-emerald-400'
-                                  : 'bg-violet-500 text-white hover:bg-violet-600'
-                            }`}
-                          >
-                            {col.id === 'waiting' && <Flame className="h-4 w-4" />}
-                            {col.id === 'preparing' && <PackageCheck className="h-4 w-4" />}
-                            {col.id === 'ready' && <CheckCircle2 className="h-4 w-4" />}
-                            {col.id === 'ready' && order.deliveryType === 'delivery'
-                              ? 'Liberar p/ Entrega'
-                              : col.actionLabel}
-                          </button>
+                                  ? order.deliveryType === 'delivery'
+                                    ? 'Pronto • Saiu p/ Entrega'
+                                    : 'Marcar Pronto (Retirada)'
+                                  : col.id === 'ready'
+                                    ? order.deliveryType === 'delivery'
+                                      ? 'Liberar p/ Entrega'
+                                      : 'Confirmar Retirada'
+                                    : col.actionLabel}
+                            </button>
+                            {col.id === 'preparing' && (
+                              <p className="text-center text-[10px] text-[#8E8E8E]">
+                                {order.deliveryType === 'delivery'
+                                  ? 'Libera ao entregador e avisa o cliente no WhatsApp'
+                                  : 'Avisa o cliente que já pode retirar no balcão'}
+                              </p>
+                            )}
+                          </div>
                         )}
                       </article>
                     );

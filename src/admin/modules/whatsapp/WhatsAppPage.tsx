@@ -1,4 +1,5 @@
 import {
+  Bell,
   Bot,
   Check,
   CheckCheck,
@@ -395,7 +396,12 @@ export function WhatsAppPage() {
                     className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4"
                   >
                     {activeConv.messages.map((msg) => {
-                      if (msg.actor === 'system') {
+                      const isAutoOrderNotification =
+                        msg.actor === 'system' &&
+                        (msg.messageType === 'order_status_notification' ||
+                          Boolean(msg.metadata?.auto_order_notification));
+
+                      if (msg.actor === 'system' && !isAutoOrderNotification) {
                         return (
                           <div key={msg.id} className="flex justify-center">
                             <span className="rounded-full border border-[#2A2A2A] bg-[#181818] px-3 py-1 text-[11px] text-[#A5A5A5]">
@@ -413,15 +419,25 @@ export function WhatsAppPage() {
                         >
                           <div
                             className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                              isOutbound
-                                ? msg.actor === 'assistant'
-                                  ? 'rounded-br-sm border border-[#FFC800]/30 bg-[#231F12] text-white'
-                                  : 'rounded-br-sm bg-[#FFC800] font-medium text-[#080808]'
-                                : 'rounded-bl-sm border border-[#282828] bg-[#1A1A1A] text-white'
+                              isAutoOrderNotification
+                                ? 'rounded-br-sm border border-[#16C75B]/35 bg-[#122019] text-white'
+                                : isOutbound
+                                  ? msg.actor === 'assistant'
+                                    ? 'rounded-br-sm border border-[#FFC800]/30 bg-[#231F12] text-white'
+                                    : 'rounded-br-sm bg-[#FFC800] font-medium text-[#080808]'
+                                  : 'rounded-bl-sm border border-[#282828] bg-[#1A1A1A] text-white'
                             }`}
                           >
-                            <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold opacity-80">
-                              {msg.actor === 'assistant' && (
+                            <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold opacity-85">
+                              {isAutoOrderNotification && (
+                                <>
+                                  <Bell className="h-3 w-3 text-[#22E06B]" />
+                                  <span className="text-[#22E06B]">
+                                    Notificação automática do sistema
+                                  </span>
+                                </>
+                              )}
+                              {!isAutoOrderNotification && msg.actor === 'assistant' && (
                                 <>
                                   <Bot className="h-3 w-3 text-[#FFC800]" />
                                   <span className="text-[#FFC800]">Assistente Automático</span>

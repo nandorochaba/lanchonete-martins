@@ -17,7 +17,9 @@ import type {
   KitchenDispatchConfig,
   KitchenDispatchMode,
   ManualOrderDraft,
+  OrderNotificationSettings,
   OrderStatus,
+  OrderStatusTransitionOptions,
   ProductRecipe,
   SalesSeriesPoint,
   StockMovementType,
@@ -162,10 +164,80 @@ export const adminBackendClient = {
       body: payload,
     });
   },
-  updateOrderStatus(orderId: string, status: OrderStatus, note?: string) {
-    return adminRequest<{ ok: boolean }>(`/orders/${encodeURIComponent(orderId)}/status`, {
+  updateOrderStatus(
+    orderId: string,
+    status: OrderStatus,
+    note?: string,
+    options?: OrderStatusTransitionOptions
+  ) {
+    return adminRequest<{
+      ok: boolean;
+      idempotent?: boolean;
+      order_id?: string;
+      status?: OrderStatus;
+      steps?: OrderStatus[];
+      kitchen_dispatched?: boolean;
+      notifications?: {
+        claimed: number;
+        sent: number;
+        skipped: number;
+        retried: number;
+        failed: number;
+      };
+    }>(`/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'PATCH',
-      body: { status, note },
+      body: {
+        status,
+        note,
+        ...(options?.autoConfirm ? { autoConfirm: true } : {}),
+        ...(options?.autoDispatchDelivery ? { autoDispatchDelivery: true } : {}),
+      },
+      timeoutMs: 25_000,
+    });
+  },
+  resendOrderNotification(orderId: string, notificationId: string) {
+    return adminRequest<{
+      ok: boolean;
+      message?: string;
+      summary?: {
+        claimed: number;
+        sent: number;
+        skipped: number;
+        retried: number;
+        failed: number;
+      };
+    }>(
+      `/orders/${encodeURIComponent(orderId)}/notifications/${encodeURIComponent(notificationId)}/resend`,
+      {
+        method: 'POST',
+        body: {},
+        timeoutMs: 20_000,
+      }
+    );
+  },
+  updateOrderNotificationSettings(settings: OrderNotificationSettings) {
+    return adminRequest<{ ok: boolean; settings: OrderNotificationSettings }>(
+      '/notifications/config',
+      {
+        method: 'PUT',
+        body: settings,
+      }
+    );
+  },
+  processPendingOrderNotifications(limit = 15) {
+    return adminRequest<{
+      ok: boolean;
+      summary?: {
+        claimed: number;
+        sent: number;
+        skipped: number;
+        retried: number;
+        failed: number;
+      };
+    }>('/notifications/process', {
+      method: 'POST',
+      body: { limit },
+      timeoutMs: 25_000,
     });
   },
   createManualOrder(draft: ManualOrderDraft) {

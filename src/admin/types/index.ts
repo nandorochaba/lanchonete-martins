@@ -103,6 +103,74 @@ export interface AdminOrderHistoryEntry {
   createdAt: string;
 }
 
+export type OrderNotificationEventType =
+  | 'order_received'
+  | 'order_preparing'
+  | 'order_dispatched'
+  | 'order_ready_for_pickup'
+  | 'order_completed';
+
+export type OrderNotificationTemplateKey =
+  | 'order_received'
+  | 'order_preparing'
+  | 'order_dispatched'
+  | 'order_ready_for_pickup'
+  | 'order_completed_delivery'
+  | 'order_completed_pickup';
+
+export type OrderNotificationStatus =
+  | 'pending'
+  | 'processing'
+  | 'sent'
+  | 'failed'
+  | 'skipped';
+
+export type OrderNotificationProviderStatus = 'sent' | 'delivered' | 'read' | null;
+
+export interface OrderCustomerNotification {
+  id: string;
+  orderId: string;
+  orderNumber: number;
+  eventType: OrderNotificationEventType;
+  deliveryType: OrderDeliveryType;
+  targetStatus: OrderStatus;
+  status: OrderNotificationStatus;
+  skipReason: string | null;
+  attemptCount: number;
+  maxAttempts: number;
+  nextRetryAt: string | null;
+  providerMessageId: string | null;
+  providerDeliveryStatus: OrderNotificationProviderStatus;
+  lastError: string | null;
+  triggeredBy: string;
+  resendCount: number;
+  lastResentAt: string | null;
+  lastResentBy: string | null;
+  sentAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrderNotificationTemplates {
+  order_received: string;
+  order_preparing: string;
+  order_dispatched: string;
+  order_ready_for_pickup: string;
+  order_completed_delivery: string;
+  order_completed_pickup: string;
+}
+
+export interface OrderNotificationSettings {
+  enabled: boolean;
+  events: Record<OrderNotificationEventType, boolean>;
+  templates: OrderNotificationTemplates;
+}
+
+export interface OrderStatusTransitionOptions {
+  autoConfirm?: boolean;
+  autoDispatchDelivery?: boolean;
+}
+
 export interface AdminOrder {
   id: string;
   orderNumber: number;
@@ -125,6 +193,7 @@ export interface AdminOrder {
   status: OrderStatus;
   channel: OrderChannel;
   kitchenNotificationStatus?: 'pending' | 'sending' | 'sent' | 'failed' | null;
+  notifications?: OrderCustomerNotification[];
   items: AdminOrderItem[];
   history: AdminOrderHistoryEntry[];
   createdAt: string;
@@ -313,6 +382,7 @@ export interface AssistantSettings {
   fallbackModels: string[];
   rules: AssistantBehaviorRules;
   faqs: AssistantFaqItem[];
+  orderStatusNotifications?: OrderNotificationSettings;
 }
 
 // ----------------------------------------------------------------------------

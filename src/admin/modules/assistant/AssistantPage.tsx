@@ -1,4 +1,5 @@
 import {
+  Bell,
   Bot,
   Check,
   HelpCircle,
@@ -17,6 +18,7 @@ import { Link } from 'react-router-dom';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { useAdminStore } from '../../contexts/AdminStoreContext';
 import type { AssistantBehaviorRules, AssistantSettings } from '../../types';
+import { OrderNotificationsSettingsSection } from './OrderNotificationsSettingsSection';
 
 const PERSONALITY_PRESETS = [
   'Simpático, acolhedor e rápido nas respostas',
@@ -157,10 +159,11 @@ export function AssistantPage() {
   const { can } = useAdminAuth();
   const canEdit = can('assistant', 'edit');
 
-  const [activeTab, setActiveTab] = useState<'behavior' | 'faqs'>('behavior');
+  const [activeTab, setActiveTab] = useState<'behavior' | 'notifications' | 'faqs'>('behavior');
   const [form, setForm] = useState<AssistantSettings>(assistantSettings);
   const [newFaqQ, setNewFaqQ] = useState('');
   const [newFaqA, setNewFaqA] = useState('');
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
 
   useEffect(() => {
     setForm(assistantSettings);
@@ -181,9 +184,15 @@ export function AssistantPage() {
     }));
   }
 
-  function handleSaveConfig() {
-    const res = updateAssistantSettings(form);
-    showFeedback(res.message, !res.ok);
+  async function handleSaveConfig() {
+    if (isSavingConfig) return;
+    setIsSavingConfig(true);
+    try {
+      const res = await updateAssistantSettings(form);
+      showFeedback(res.message, !res.ok);
+    } finally {
+      setIsSavingConfig(false);
+    }
   }
 
   function handleAddFaq() {
@@ -258,21 +267,22 @@ export function AssistantPage() {
             <QrCode className="h-4 w-4 text-[#FFC800]" />
             Conectar WhatsApp
           </Link>
-          {canEdit && (
+          {canEdit && activeTab !== 'notifications' && (
             <button
               type="button"
-              onClick={handleSaveConfig}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#FFC800] px-4 py-2.5 text-xs font-extrabold text-[#080808] shadow-md shadow-[#FFC800]/15 transition hover:bg-[#F4B900]"
+              disabled={isSavingConfig}
+              onClick={() => void handleSaveConfig()}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#FFC800] px-4 py-2.5 text-xs font-extrabold text-[#080808] shadow-md shadow-[#FFC800]/15 transition hover:bg-[#F4B900] disabled:opacity-60"
             >
               <Save className="h-4 w-4" />
-              Salvar configurações
+              {isSavingConfig ? 'Salvando...' : 'Salvar configurações'}
             </button>
           )}
         </div>
       </section>
 
       {/* Abas simples */}
-      <div className="inline-flex rounded-xl border border-[#262626] bg-[#141414] p-1 text-xs font-semibold">
+      <div className="flex flex-wrap gap-1 rounded-xl border border-[#262626] bg-[#141414] p-1 text-xs font-semibold w-fit">
         <button
           type="button"
           onClick={() => setActiveTab('behavior')}
@@ -284,6 +294,18 @@ export function AssistantPage() {
         >
           <Sparkles className="h-3.5 w-3.5" />
           Regras de Atendimento
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('notifications')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 transition ${
+            activeTab === 'notifications'
+              ? 'bg-[#FFC800] font-bold text-[#080808]'
+              : 'text-[#A5A5A5] hover:text-white'
+          }`}
+        >
+          <Bell className="h-3.5 w-3.5" />
+          Notificações de Pedidos
         </button>
         <button
           type="button"
@@ -299,7 +321,9 @@ export function AssistantPage() {
         </button>
       </div>
 
-      {activeTab === 'behavior' ? (
+      {activeTab === 'notifications' ? (
+        <OrderNotificationsSettingsSection canEdit={canEdit} />
+      ) : activeTab === 'behavior' ? (
         <div className="space-y-5">
           {/* 1. Controles simples de funcionamento */}
           <section className="rounded-3xl border border-[#262626] bg-[#161616] p-5">
@@ -563,11 +587,12 @@ export function AssistantPage() {
               <div className="mt-4 flex justify-end">
                 <button
                   type="button"
-                  onClick={handleSaveConfig}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#FFC800] px-5 py-2.5 text-xs font-extrabold text-[#080808] transition hover:bg-[#F4B900]"
+                  disabled={isSavingConfig}
+                  onClick={() => void handleSaveConfig()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#FFC800] px-5 py-2.5 text-xs font-extrabold text-[#080808] transition hover:bg-[#F4B900] disabled:opacity-60"
                 >
                   <Save className="h-4 w-4" />
-                  Salvar configurações
+                  {isSavingConfig ? 'Salvando...' : 'Salvar configurações'}
                 </button>
               </div>
             )}
@@ -673,11 +698,12 @@ export function AssistantPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={handleSaveConfig}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFC800] px-4 py-2 text-xs font-extrabold text-[#080808] hover:bg-[#F4B900]"
+                    disabled={isSavingConfig}
+                    onClick={() => void handleSaveConfig()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFC800] px-4 py-2 text-xs font-extrabold text-[#080808] hover:bg-[#F4B900] disabled:opacity-60"
                   >
                     <Save className="h-3.5 w-3.5" />
-                    Salvar configurações
+                    {isSavingConfig ? 'Salvando...' : 'Salvar configurações'}
                   </button>
                 </div>
               )}

@@ -55,13 +55,26 @@ import type {
   InventoryItem,
   InventoryMovement,
   ManualOrderDraft,
+  OrderCustomerNotification,
+  OrderNotificationSettings,
   OrderStatus,
+  OrderStatusTransitionOptions,
   ProductRecipe,
   SalesSeriesPoint,
   StockMovementType,
   SystemConnectionState,
   WhatsAppConversation,
 } from '../types';
+import {
+  getStatusLabelForEvent,
+  mergeOrderNotificationSettings,
+  normalizeBrCustomerPhone,
+  ORDER_NOTIFICATION_EVENT_RANK,
+  renderOrderNotificationTemplate,
+  resolveEventTypeForStatus,
+  resolveTemplateKey,
+  validateOrderNotificationSettings,
+} from '../utils/orderNotifications';
 import { useAdminAuth } from './AdminAuthContext';
 
 const EMPTY_STORE_SHELL: AdminStoreSettings = {
@@ -170,7 +183,16 @@ interface AdminStoreContextValue {
   unreadNotificationsCount: number;
 
   toggleStoreOpen: (nextOpen: boolean, reason?: string) => { ok: boolean; message: string };
-  updateOrderStatus: (orderId: string, nextStatus: OrderStatus, note?: string) => { ok: boolean; message: string };
+  updateOrderStatus: (
+    orderId: string,
+    nextStatus: OrderStatus,
+    note?: string,
+    options?: OrderStatusTransitionOptions
+  ) => Promise<{ ok: boolean; message: string; status?: OrderStatus }>;
+  resendOrderNotification: (
+    orderId: string,
+    notificationId: string
+  ) => Promise<{ ok: boolean; message: string }>;
   createManualOrder: (draft: ManualOrderDraft) => { ok: boolean; order?: AdminOrder; message: string };
   simulateIncomingOrder: () => void;
 
@@ -229,7 +251,12 @@ interface AdminStoreContextValue {
   updateStoreSettings: (patch: Partial<AdminStoreSettings>) => { ok: boolean; message: string };
   updateCatalogPhone: (rawPhone: string) => Promise<{ ok: boolean; message: string }>;
   updateStorePix: (pixKeyType: string, pixKey: string) => Promise<{ ok: boolean; message: string }>;
-  updateAssistantSettings: (patch: Partial<AssistantSettings>) => { ok: boolean; message: string };
+  updateAssistantSettings: (
+    patch: Partial<AssistantSettings>
+  ) => Promise<{ ok: boolean; message: string }>;
+  updateOrderNotificationSettings: (
+    settings: OrderNotificationSettings
+  ) => Promise<{ ok: boolean; message: string }>;
   markAllNotificationsRead: () => void;
   dismissNotification: (id: string) => void;
   appendAuditLog: (entry: {
@@ -507,6 +534,9 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
               ...defaultAssistant.rules,
               ...(boot.assistant_settings?.rules ?? {}),
             },
+            orderStatusNotifications: mergeOrderNotificationSettings(
+              boot.assistant_settings?.orderStatusNotifications
+            ),
           });
           setLiveInvItems(boot.inventory_items);
           setLiveInvMovements(boot.inventory_movements);
@@ -715,72 +745,402 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const updateOrderStatus = useCallback(
-    (orderId: string, nextStatus: OrderStatus, note?: string) => {
+    async (
+      orderId: string,
+      nextStatus: OrderStatus,
+      note?: string,
+      options?: OrderStatusTransitionOptions
+    ): Promise<{ ok: boolean; message: string; status?: OrderStatus }> => {
       const sourceOrders = mode === 'live' ? liveOrders : demoOrders;
       const target = sourceOrders.find((o) => o.id === orderId);
       if (!target) return { ok: false, message: 'Pedido não encontrado.' };
 
-      if (!canTransitionOrderStatus(target.status, nextStatus, target.deliveryType)) {
+      const isAtomicConfirmToPrepare =
+        Boolean(options?.autoConfirm) &&
+        target.status === 'pending_confirmation' &&
+        nextStatus === 'preparing';
+
+      const isAtomicDeliveryDispatch =
+        Boolean(options?.autoDispatchDelivery) &&
+        target.status === 'preparing' &&
+        target.deliveryType === 'delivery' &&
+        (nextStatus === 'ready' || nextStatus === 'out_for_delivery');
+
+      if (target.status === nextStatus && !isAtomicDeliveryDispatch) {
+        return {
+          ok: true,
+          status: target.status,
+          message: `Pedido #${target.orderNumber} já está em "${ORDER_STATUS_LABELS[target.status]}".`,
+        };
+      }
+
+      if (
+        !isAtomicConfirmToPrepare &&
+        !isAtomicDeliveryDispatch &&
+        !canTransitionOrderStatus(target.status, nextStatus, target.deliveryType)
+      ) {
         return {
           ok: false,
           message: `Transição inválida: não é permitido mudar de "${ORDER_STATUS_LABELS[target.status]}" para "${ORDER_STATUS_LABELS[nextStatus]}".`,
         };
       }
 
+      // MODO LIVE: aguarda confirmação real e persistida no backend ANTES de declarar sucesso (Correção Problema 1)
       if (mode === 'live') {
-        return runLiveBackend(`Pedido #${target.orderNumber} → ${ORDER_STATUS_LABELS[nextStatus]}`, () =>
-          adminBackendClient.updateOrderStatus(orderId, nextStatus, note)
-        );
+        if (!isLiveAuthenticated) {
+          return {
+            ok: false,
+            message: 'Entre com sua conta da lanchonete na tela de login para alterar o status do pedido.',
+          };
+        }
+        try {
+          const res = await adminBackendClient.updateOrderStatus(orderId, nextStatus, note, options);
+          const finalStatus = res.status ?? (isAtomicDeliveryDispatch ? 'out_for_delivery' : nextStatus);
+          await refreshAll();
+          return {
+            ok: true,
+            status: finalStatus,
+            message:
+              finalStatus === 'out_for_delivery' && isAtomicDeliveryDispatch
+                ? `Pedido #${target.orderNumber} pronto e liberado para entrega!`
+                : `Pedido #${target.orderNumber} atualizado para ${ORDER_STATUS_LABELS[finalStatus]}.`,
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            message:
+              err instanceof Error
+                ? err.message
+                : 'Não foi possível confirmar a alteração de status no servidor.',
+          };
+        }
       }
 
+      // MODO DEMO: simula a mesma transição atômica + fila Transactional Outbox + registro no chat
       const nowIso = new Date().toISOString();
       const actor = user?.name ?? 'Operador';
+      const steps: OrderStatus[] = isAtomicConfirmToPrepare
+        ? ['confirmed', 'preparing']
+        : isAtomicDeliveryDispatch
+          ? ['ready', 'out_for_delivery']
+          : [nextStatus];
+      const finalStatus = steps[steps.length - 1];
+      const notifSettings = mergeOrderNotificationSettings(demoAssistant.orderStatusNotifications);
+      const finalEventType = resolveEventTypeForStatus(finalStatus, target.deliveryType);
+      const normalizedPhone = normalizeBrCustomerPhone(target.customerPhone);
+
+      let generatedDemoMessage: string | null = null;
+      let generatedNotifId: string | null = null;
+      let demoNotifToAppend: OrderCustomerNotification | null = null;
+
+      if (finalStatus !== 'cancelled' && finalEventType) {
+        const alreadyExists = (target.notifications ?? []).some(
+          (n) => n.eventType === finalEventType
+        );
+        if (!alreadyExists) {
+          const isEnabled = notifSettings.enabled && notifSettings.events[finalEventType];
+          const skipReason = !isEnabled
+            ? 'disabled_by_settings'
+            : !target.customerPhone.trim()
+              ? 'missing_phone'
+              : !normalizedPhone
+                ? 'invalid_phone'
+                : null;
+
+          generatedNotifId = `demo-notif-${target.id}-${finalEventType}`;
+          if (!skipReason) {
+            const tplKey = resolveTemplateKey(finalEventType, target.deliveryType);
+            const storeAddr = [
+              demoStore.address,
+              demoStore.city && demoStore.state
+                ? `${demoStore.city}/${demoStore.state}`
+                : demoStore.city,
+            ]
+              .filter(Boolean)
+              .join(' — ');
+            generatedDemoMessage = renderOrderNotificationTemplate(
+              notifSettings.templates[tplKey],
+              {
+                customerName: target.customerName,
+                orderNumber: target.orderNumber,
+                deliveryType: target.deliveryType,
+                statusLabel: getStatusLabelForEvent(finalEventType, target.deliveryType),
+                storeName: demoStore.name,
+                storeAddress: storeAddr,
+              }
+            );
+          }
+
+          demoNotifToAppend = {
+            id: generatedNotifId,
+            orderId: target.id,
+            orderNumber: target.orderNumber,
+            eventType: finalEventType,
+            deliveryType: target.deliveryType,
+            targetStatus: finalStatus,
+            status: skipReason ? 'skipped' : 'sent',
+            skipReason,
+            attemptCount: skipReason ? 0 : 1,
+            maxAttempts: 5,
+            nextRetryAt: null,
+            providerMessageId: skipReason ? null : `3EB0DEMO${Date.now()}`,
+            providerDeliveryStatus: skipReason ? null : 'sent',
+            lastError: null,
+            triggeredBy: 'status_update',
+            resendCount: 0,
+            lastResentAt: null,
+            lastResentBy: null,
+            sentAt: skipReason ? null : nowIso,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+        }
+      }
+
       setDemoOrders((prev) =>
         prev.map((order) => {
           if (order.id !== orderId) return order;
+
+          const newHistory = [...order.history];
+          let prevSt = order.status;
+          for (const st of steps) {
+            const stepNote =
+              st === 'confirmed' && steps.length > 1
+                ? 'Confirmado automaticamente ao iniciar o preparo'
+                : st === 'ready' && steps.length > 1
+                  ? 'Pedido finalizado na cozinha'
+                  : st === 'out_for_delivery' && steps.length > 1
+                    ? note?.trim() || 'Pedido pronto e liberado para entrega'
+                    : note?.trim() || `Status alterado para ${ORDER_STATUS_LABELS[st]}`;
+            newHistory.push({
+              id: `h-${Date.now()}-${st}`,
+              orderId: order.id,
+              oldStatus: prevSt,
+              newStatus: st,
+              note: stepNote,
+              changedBy: actor,
+              createdAt: nowIso,
+            });
+            prevSt = st;
+          }
+
+          let nextNotifs: OrderCustomerNotification[] = [...(order.notifications ?? [])];
+          if (finalStatus === 'cancelled') {
+            nextNotifs = nextNotifs.map((n) =>
+              n.status === 'pending' || n.status === 'failed'
+                ? { ...n, status: 'skipped', skipReason: 'order_cancelled', updatedAt: nowIso }
+                : n
+            );
+          } else if (finalEventType) {
+            const targetRank = ORDER_NOTIFICATION_EVENT_RANK[finalEventType];
+            nextNotifs = nextNotifs.map((n) =>
+              (n.status === 'pending' || n.status === 'failed') &&
+              ORDER_NOTIFICATION_EVENT_RANK[n.eventType] < targetRank
+                ? {
+                    ...n,
+                    status: 'skipped',
+                    skipReason: 'superseded_by_newer_status',
+                    updatedAt: nowIso,
+                  }
+                : n
+            );
+
+            if (
+              demoNotifToAppend &&
+              !nextNotifs.some((n) => n.eventType === demoNotifToAppend.eventType)
+            ) {
+              nextNotifs.push(demoNotifToAppend);
+            }
+          }
+
           return {
             ...order,
-            status: nextStatus,
+            status: finalStatus,
             paymentStatus:
-              nextStatus === 'delivered'
+              finalStatus === 'delivered'
                 ? 'paid'
-                : nextStatus === 'cancelled' && order.paymentStatus === 'paid'
+                : finalStatus === 'cancelled' && order.paymentStatus === 'paid'
                   ? 'refunded'
                   : order.paymentStatus,
             kitchenNotificationStatus:
-              nextStatus === 'confirmed' ? 'sent' : order.kitchenNotificationStatus,
+              steps.includes('confirmed') ? 'sent' : order.kitchenNotificationStatus,
+            notifications: nextNotifs,
             updatedAt: nowIso,
-            history: [
-              ...order.history,
-              {
-                id: `h-${Date.now()}`,
-                orderId: order.id,
-                oldStatus: order.status,
-                newStatus: nextStatus,
-                note: note?.trim() || `Status alterado para ${ORDER_STATUS_LABELS[nextStatus]}`,
-                changedBy: actor,
-                createdAt: nowIso,
-              },
-            ],
+            history: newHistory,
           };
         })
       );
 
+      // Registra notificação automática no histórico da conversa SEM alterar bot_active / human_active
+      if (generatedDemoMessage && normalizedPhone && finalEventType) {
+        const msgText = generatedDemoMessage;
+        const notifIdRef = generatedNotifId;
+        setDemoConversations((prev) => {
+          const idx = prev.findIndex(
+            (c) => normalizeBrCustomerPhone(c.customerPhone) === normalizedPhone
+          );
+          const sysMsg = {
+            id: `sys-notif-${Date.now()}`,
+            conversationId: idx >= 0 ? prev[idx].id : `conv-demo-${normalizedPhone}`,
+            orderId: target.id,
+            direction: 'outbound' as const,
+            actor: 'system' as const,
+            messageType: 'order_status_notification',
+            body: msgText,
+            providerMessageId: `3EB0DEMO${Date.now()}`,
+            deliveryStatus: 'sent' as const,
+            metadata: {
+              auto_order_notification: true,
+              notification_id: notifIdRef,
+              event_type: finalEventType,
+              order_number: target.orderNumber,
+            },
+            createdAt: nowIso,
+          };
+          if (idx >= 0) {
+            return prev.map((c, i) =>
+              i === idx
+                ? {
+                    ...c,
+                    lastMessagePreview: msgText.split('\n')[0] || msgText,
+                    lastMessageAt: nowIso,
+                    messages: [...c.messages, sysMsg],
+                  }
+                : c
+            );
+          }
+          return [
+            {
+              id: sysMsg.conversationId,
+              customerPhone: normalizedPhone,
+              customerName: target.customerName,
+              status: 'bot_active',
+              activeOrderId: target.id,
+              activeOrderNumber: target.orderNumber,
+              unreadCount: 0,
+              lastMessagePreview: msgText.split('\n')[0] || msgText,
+              lastMessageAt: nowIso,
+              humanTakenAt: null,
+              humanTakenBy: null,
+              botResumedAt: null,
+              totalCustomerOrders: 1,
+              totalCustomerSpent: target.total,
+              messages: [sysMsg],
+            },
+            ...prev,
+          ];
+        });
+      }
+
       appendAuditLog({
-        category: nextStatus === 'cancelled' ? 'cancellation' : 'order',
-        action: `Alteração de status para ${ORDER_STATUS_LABELS[nextStatus]}`,
+        category: finalStatus === 'cancelled' ? 'cancellation' : 'order',
+        action: `Alteração de status para ${ORDER_STATUS_LABELS[finalStatus]}`,
         targetEntity: 'orders',
         targetId: `#${target.orderNumber}`,
         beforeValue: target.status,
-        afterValue: nextStatus,
+        afterValue: finalStatus,
       });
 
       return {
         ok: true,
-        message: `Pedido #${target.orderNumber} atualizado para ${ORDER_STATUS_LABELS[nextStatus]}.`,
+        status: finalStatus,
+        message:
+          finalStatus === 'out_for_delivery' && isAtomicDeliveryDispatch
+            ? `Pedido #${target.orderNumber} pronto e liberado para entrega!`
+            : `Pedido #${target.orderNumber} atualizado para ${ORDER_STATUS_LABELS[finalStatus]}.`,
       };
     },
-    [mode, liveOrders, demoOrders, runLiveBackend, user, appendAuditLog]
+    [
+      mode,
+      liveOrders,
+      demoOrders,
+      isLiveAuthenticated,
+      refreshAll,
+      user,
+      demoAssistant.orderStatusNotifications,
+      demoStore.address,
+      demoStore.city,
+      demoStore.state,
+      demoStore.name,
+      appendAuditLog,
+    ]
+  );
+
+  const resendOrderNotification = useCallback(
+    async (
+      orderId: string,
+      notificationId: string
+    ): Promise<{ ok: boolean; message: string }> => {
+      if (mode === 'live') {
+        if (!isLiveAuthenticated) {
+          return {
+            ok: false,
+            message: 'Entre com sua conta da lanchonete para reenviar notificações.',
+          };
+        }
+        try {
+          const res = await adminBackendClient.resendOrderNotification(orderId, notificationId);
+          await refreshAll();
+          return {
+            ok: true,
+            message: res.message || 'Notificação reenviada com sucesso ao cliente!',
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            message:
+              err instanceof Error
+                ? err.message
+                : 'Não foi possível reenviar a notificação agora.',
+          };
+        }
+      }
+
+      const target = demoOrders.find((o) => o.id === orderId);
+      const notif = target?.notifications?.find((n) => n.id === notificationId);
+      if (!target || !notif) {
+        return { ok: false, message: 'Notificação não encontrada.' };
+      }
+      if (target.status === 'cancelled') {
+        return { ok: false, message: 'Não é possível reenviar notificações de pedidos cancelados.' };
+      }
+      const nowIso = new Date().toISOString();
+      const actor = user?.name ?? 'Operador';
+      setDemoOrders((prev) =>
+        prev.map((o) =>
+          o.id !== orderId
+            ? o
+            : {
+                ...o,
+                notifications: (o.notifications ?? []).map((n) =>
+                  n.id !== notificationId
+                    ? n
+                    : {
+                        ...n,
+                        status: 'sent',
+                        skipReason: null,
+                        lastError: null,
+                        sentAt: nowIso,
+                        resendCount: n.resendCount + 1,
+                        lastResentAt: nowIso,
+                        lastResentBy: actor,
+                        updatedAt: nowIso,
+                      }
+                ),
+              }
+        )
+      );
+      appendAuditLog({
+        category: 'assistant',
+        action: 'Reenvio manual de notificação de pedido',
+        targetEntity: 'Notificações WhatsApp',
+        targetId: `#${target.orderNumber}`,
+        beforeValue: notif.eventType,
+        afterValue: `Reenviado (#${notif.resendCount + 1})`,
+      });
+      return { ok: true, message: 'Notificação reenviada com sucesso (modo demonstração)!' };
+    },
+    [mode, isLiveAuthenticated, refreshAll, demoOrders, user, appendAuditLog]
   );
 
   const createManualOrder = useCallback(
@@ -1834,16 +2194,86 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const updateAssistantSettings = useCallback(
-    (patch: Partial<AssistantSettings>) => {
+    async (patch: Partial<AssistantSettings>): Promise<{ ok: boolean; message: string }> => {
       if (mode === 'live') {
-        return runLiveBackend('Configurações do assistente', () =>
-          adminBackendClient.updateAssistantSettings(patch)
-        );
+        if (!isLiveAuthenticated) {
+          return {
+            ok: false,
+            message: 'Entre com sua conta da lanchonete para salvar as configurações do assistente.',
+          };
+        }
+        try {
+          await adminBackendClient.updateAssistantSettings(patch);
+          await refreshAll();
+          return { ok: true, message: 'Configurações do assistente salvas com sucesso!' };
+        } catch (err) {
+          return {
+            ok: false,
+            message:
+              err instanceof Error
+                ? err.message
+                : 'Não foi possível salvar as configurações do assistente.',
+          };
+        }
       }
       setDemoAssistant((prev) => ({ ...prev, ...patch }));
       return { ok: true, message: 'Configurações do assistente salvas com sucesso!' };
     },
-    [mode, runLiveBackend]
+    [mode, isLiveAuthenticated, refreshAll]
+  );
+
+  const updateOrderNotificationSettings = useCallback(
+    async (settings: OrderNotificationSettings): Promise<{ ok: boolean; message: string }> => {
+      const check = validateOrderNotificationSettings(settings);
+      if (!check.valid) {
+        const firstErr = Object.values(check.errors)[0] || 'Verifique os textos das notificações.';
+        return { ok: false, message: firstErr };
+      }
+
+      if (mode === 'live') {
+        if (!isLiveAuthenticated) {
+          return {
+            ok: false,
+            message: 'Entre com sua conta da lanchonete para salvar as notificações automáticas.',
+          };
+        }
+        try {
+          const res = await adminBackendClient.updateOrderNotificationSettings(settings);
+          setLiveAssistantSettings((prev) => ({
+            ...prev,
+            orderStatusNotifications: mergeOrderNotificationSettings(res.settings),
+          }));
+          await refreshAll();
+          return {
+            ok: true,
+            message: 'Configurações de notificações automáticas salvas no Supabase!',
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            message:
+              err instanceof Error
+                ? err.message
+                : 'Não foi possível salvar as configurações de notificações.',
+          };
+        }
+      }
+
+      setDemoAssistant((prev) => ({
+        ...prev,
+        orderStatusNotifications: mergeOrderNotificationSettings(settings),
+      }));
+      appendAuditLog({
+        category: 'assistant',
+        action: 'Configurações de notificações automáticas atualizadas',
+        targetEntity: 'Notificações WhatsApp',
+        targetId: 'Lanchonete Martins',
+        beforeValue: null,
+        afterValue: settings.enabled ? 'Ativadas' : 'Desativadas',
+      });
+      return { ok: true, message: 'Configurações de notificações automáticas salvas com sucesso!' };
+    },
+    [mode, isLiveAuthenticated, refreshAll, appendAuditLog]
   );
 
   // Separação estrita por modo (ZERO mistura entre real e demo!)
@@ -2001,6 +2431,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       unreadNotificationsCount: mode === 'demo' || isLiveAuthenticated ? unreadNotificationsCount : 0,
       toggleStoreOpen,
       updateOrderStatus,
+      resendOrderNotification,
       createManualOrder,
       simulateIncomingOrder,
       setConversationStatus,
@@ -2027,6 +2458,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       updateCatalogPhone,
       updateStorePix,
       updateAssistantSettings,
+      updateOrderNotificationSettings,
       markAllNotificationsRead,
       dismissNotification,
       appendAuditLog,
@@ -2067,6 +2499,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       unreadNotificationsCount,
       toggleStoreOpen,
       updateOrderStatus,
+      resendOrderNotification,
       createManualOrder,
       simulateIncomingOrder,
       setConversationStatus,
@@ -2093,6 +2526,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       updateCatalogPhone,
       updateStorePix,
       updateAssistantSettings,
+      updateOrderNotificationSettings,
       markAllNotificationsRead,
       dismissNotification,
       appendAuditLog,
